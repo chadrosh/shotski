@@ -1,13 +1,59 @@
-<p align="center"><img src="Resources/AppIcon.png" width="128" alt="Shotski icon"></p>
+<p align="center">
+  <img src="assets/banner.svg" alt="Shotski: free screenshots and recordings for your Mac" width="100%"/>
+</p>
 
 # Shotski
 
-A free, open-source screenshot and screen-recording app for the Mac menu bar, with a library that can search the words inside every capture.
+A free, open-source screenshot and screen-recording app for the Mac menu bar, with a library that can search the words inside every capture. Everything runs on your Mac. No account, no cloud, no tracking, and nothing is sent over the network.
 
-Capture an area or a window, mark it up, record a video or GIF with sound, grab a whole scrolling page, and find any of it later by what it said.
-Everything runs on your Mac. No account, no cloud, no tracking, and nothing is sent over the network.
+Built by [Chad Rosh](https://github.com/chadrosh) as a replacement for Zapier's Zappy, which he used every day.
 
-<p align="center"><img src="docs/demo.gif" width="860" alt="Shotski editor: boxing a stat, numbering steps, redacting emails, highlighting, and adding a styled label with an arrow"></p>
+**Contributions welcome.** Found a way to make it better? [Open a PR](https://github.com/chadrosh/shotski/pulls). Run into a problem? [Open an issue](https://github.com/chadrosh/shotski/issues).
+
+<p align="center"><img src="assets/demo.gif" width="860" alt="Shotski editor: boxing a stat, numbering steps, redacting emails, highlighting, and adding a styled label with an arrow"></p>
+
+## How it works
+
+Press **⌥⌘Z**, pick what to capture, and everything you make lands in one folder that Shotski reads and indexes on your Mac.
+
+```
+                 ┌──────────────────────────────────────┐
+                 │          ⌥⌘Z  Capture                │
+                 │  area · window · full screen         │
+                 └──────────────────┬───────────────────┘
+                                    │
+       ┌──────────────┬─────────────┼──────────────┬──────────────┐
+       ▼              ▼             ▼              ▼              ▼
+ ┌───────────┐  ┌───────────┐ ┌───────────┐ ┌────────────┐ ┌────────────┐
+ │Screenshot │  │  Video    │ │   GIF     │ │ Scrolling  │ │  Pin on    │
+ │    S      │  │    V      │ │    G      │ │  page  L   │ │  screen    │
+ └─────┬─────┘  └─────┬─────┘ └─────┬─────┘ └─────┬──────┘ └────────────┘
+       ▼              │             │             │
+ ┌───────────┐        │             │             │
+ │  Editor   │        │             │             │
+ │ mark up,  │        │             │             │
+ │ blur, crop│        │             │             │
+ └─────┬─────┘        │             │             │
+       └──────────────┴──────┬──────┴─────────────┘
+                             ▼
+                 ┌──────────────────────────────────────┐
+                 │   Your folder  +  Library  ⌥⇧⌘L      │
+                 │   on-device text recognition (OCR),  │
+                 │   search by any word, tags, notes    │
+                 └──────────────────────────────────────┘
+```
+
+## What it does
+
+| Feature | What you get |
+|---|---|
+| Capture (**⌥⌘Z**) | Drag an area, click a window, or press ↩ for the full screen. **S** screenshot, **V** video, **G** GIF, **L** scrolling capture. Esc cancels. |
+| Editor | Arrows, lines, boxes, circles, highlighter, pen, text, numbered steps, blur, solid redaction, spotlight and crop. One-key tools, undo, copy the text in an image, pin it on screen. |
+| Text | Any installed font and size, bold and italic, and Plain / Outline / Shadow / Box styles. |
+| Video and GIF | Pick a microphone and/or computer sound, then press Start. Full Retina resolution at 30 or 60 fps. |
+| Scrolling capture | Shotski scrolls the page and stitches one tall image. Sticky headers and fixed side columns appear once. Move the pointer off to pause, Esc to finish. |
+| Menu-bar dropdown | Your latest captures. Click to edit, hover to copy, pin or show in Finder, or drag into any app. |
+| Library (**⌥⇧⌘L**) | Search every capture by the words in it, plus file names, tags, notes and the app it came from. |
 
 ## Download
 
@@ -23,24 +69,7 @@ Optional permissions, asked only when you use the feature:
 - **Microphone**: to record your voice into videos.
 - **Accessibility**: so scrolling capture can scroll the page for you. Without it, you scroll and Shotski stitches.
 
-## What it does
-
-- **Capture** (**⌥⌘Z**): drag an area, click a window, or press ↩ for the full screen. Before you drag, press
-  **V** for video, **G** for GIF, **L** for a scrolling capture, **S** for a screenshot. Esc cancels.
-- **Editor**: arrows, lines, boxes, circles, highlighter, pen, text, numbered steps, blur, solid redaction, spotlight and crop.
-  - Keys: V select/move · A arrow · L line · R box · O circle · H highlight · P pen · T text · N step numbers ·
-    B blur · X solid black box · F spotlight · C crop.
-  - Text has its own row: any installed font, any size, bold/italic, and Plain / Outline / Shadow / Box styles. ⇧↩ adds a line.
-  - ⌘-click picks up a mark with any tool. Picking a color or size restyles the selected mark, and Delete removes it.
-  - `[` and `]` change the size, and 1–8 pick a color. ⌘Z / ⌘⇧Z undo and redo.
-  - ↩ saves and copies. ⌘C copies, ⌘⇧C copies the text in the image, and ⌘P pins the image on screen.
-- **Video and GIF**: pick the area, choose a microphone and/or computer sound, then press Start. Nothing records until you do.
-  Videos are full Retina resolution at 30 or 60 fps (Settings → Video quality). Click the red menu-bar icon or press ⌘⇧6 to stop.
-- **Scrolling capture**: select a page and press Start. Shotski scrolls it and stitches one tall image.
-  Sticky headers and fixed side columns appear once instead of repeating. Move the pointer off the area to pause, and press Esc or Done to finish.
-- **Menu-bar dropdown**: click the icon for your latest captures. Click one to edit it, hover for copy, pin or Finder, or drag it into any app.
-- **Library** (**⌥⇧⌘L**): every screenshot is read with on-device text recognition, so you can search by the words in it,
-  plus file names, tags, notes and the app it came from. Filter by type, add notes and tags, and drag captures out.
+## Where your captures go
 
 Captures are saved to `~/Pictures/Shotski`, and you can pick any folder in Settings (right-click the menu-bar icon).
 Files already in that folder are indexed where they sit; nothing is moved or renamed.
@@ -62,7 +91,7 @@ scripts/make-signing-identity.sh
 echo 'SIGN_IDENTITY="Shotski Local Signing"' >> .local.env
 ```
 
-`.local.env` (not committed) can also set `BUNDLE_ID`. The README demo is generated, not recorded: `.build/release/Shotski --demo docs/demo.gif` (made-up sample data). Releases are built with `scripts/release.sh`; see [RELEASING.md](RELEASING.md).
+`.local.env` (not committed) can also set `BUNDLE_ID`. The README demo is generated, not recorded: `.build/release/Shotski --demo assets/demo.gif` (made-up sample data). Releases are built with `scripts/release.sh`; see [RELEASING.md](RELEASING.md).
 
 ### Layout
 
@@ -80,7 +109,12 @@ The `ai_summary` and `embedding` columns are reserved for future, opt-in AI feat
 
 ## Contributing
 
-Issues and pull requests are welcome. Please keep it local-first: no network calls without a clear opt-in.
+Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md), and run `scripts/check.sh` before opening a PR.
+The one hard rule: keep it local-first. No network calls without a clear opt-in.
+
+## Versions
+
+See [VERSIONS.md](VERSIONS.md).
 
 ## License
 

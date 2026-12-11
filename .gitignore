@@ -14,3 +14,5 @@ signing/
 
 .DS_Store
 .swiftpm/
+.env
+.env.local

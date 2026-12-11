@@ -28,7 +28,7 @@ People download it, drag it to Applications, and it opens with no warnings.
 
 ## Every release
 
-1. Bump `VERSION` (for example `1.0.1`) and commit.
+1. Bump `VERSION` (for example `1.0.1`), add an entry to `VERSIONS.md`, run `scripts/check.sh`, and commit.
 2. Run `scripts/release.sh`. It builds a universal app, notarizes it, builds the DMG, notarizes and staples the DMG,
    and checks it the way Gatekeeper will. Apple usually takes 2 to 10 minutes per notarization.
 3. Tag and publish:
@@ -41,7 +41,6 @@ People download it, drag it to Applications, and it opens with no warnings.
 
 - `git log --stat` shows no keys, `.env` files or personal captures. The repo started clean, so this is a quick look.
 - Search GitHub and the App Store for "Shotski" to avoid a name clash.
-- Add a screenshot or short GIF to the top of the README. Shotski can record it.
 
 ## Optional: `brew install --cask shotski`
 
