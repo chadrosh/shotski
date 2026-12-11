@@ -136,6 +136,10 @@ extension SelfTest {
             }
             return true
         }
+        if let i = args.firstIndex(of: "--demo"), args.count > i + 1 {
+            DispatchQueue.main.async { Demo.run(out: args[i + 1]) }
+            return true
+        }
         if let i = args.firstIndex(of: "--editor-shot") {
             // Renders the editor window offscreen: --editor-shot in.png out.png
             DispatchQueue.main.async {

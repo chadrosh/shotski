@@ -7,6 +7,8 @@ A free, open-source screenshot and screen-recording app for the Mac menu bar, wi
 Capture an area or a window, mark it up, record a video or GIF with sound, grab a whole scrolling page, and find any of it later by what it said.
 Everything runs on your Mac. No account, no cloud, no tracking, and nothing is sent over the network.
 
+<p align="center"><img src="docs/demo.gif" width="860" alt="Shotski editor: boxing a stat, numbering steps, redacting emails, highlighting, and adding a styled label with an arrow"></p>
+
 ## Download
 
 1. Get **Shotski-x.y.z.dmg** from the [latest release](../../releases/latest).
@@ -60,7 +62,7 @@ scripts/make-signing-identity.sh
 echo 'SIGN_IDENTITY="Shotski Local Signing"' >> .local.env
 ```
 
-`.local.env` (not committed) can also set `BUNDLE_ID`. Releases are built with `scripts/release.sh`; see [RELEASING.md](RELEASING.md).
+`.local.env` (not committed) can also set `BUNDLE_ID`. The README demo is generated, not recorded: `.build/release/Shotski --demo docs/demo.gif` (made-up sample data). Releases are built with `scripts/release.sh`; see [RELEASING.md](RELEASING.md).
 
 ### Layout
 

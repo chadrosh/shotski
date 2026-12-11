@@ -451,6 +451,8 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     var hasChanges: Bool { !annotations.isEmpty || crop != nil }
 
     private func add(_ a: Annotation) { checkpoint(); annotations.append(a); onChange?() }
+    /// Used by the README demo generator (`--demo`): adds a mark without touching undo history.
+    func demoAppend(_ a: Annotation) { annotations.append(a); needsDisplay = true }
 
     func deleteSelected() {
         guard let s = selected, let i = annotations.firstIndex(where: { $0 === s }) else { return }
