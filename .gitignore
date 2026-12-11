@@ -1,0 +1,16 @@
+# Build output
+.build/
+build/
+dist/
+
+# Private: signing keys and local settings. Never commit these.
+signing/
+*.p12
+*.pem
+*.key
+*.cer
+.local.env
+.release.env
+
+.DS_Store
+.swiftpm/
