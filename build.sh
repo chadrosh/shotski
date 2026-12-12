@@ -51,7 +51,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
   <key>LSUIElement</key><true/>
   <key>NSHighResolutionCapable</key><true/>
-  <key>NSHumanReadableCopyright</key><string>MIT License</string>
+  <key>NSHumanReadableCopyright</key><string>Copyright © 2026 Dangerous Human LLC. MIT License.</string>
   <key>NSMicrophoneUsageDescription</key><string>Shotski records your voice into videos when you pick a microphone.</string>
   <key>NSScreenCaptureUsageDescription</key><string>Shotski takes the screenshots and recordings you ask for.</string>
 </dict></plist>
