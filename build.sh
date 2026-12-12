@@ -16,7 +16,7 @@ cd "$(dirname "$0")"
 [ -f .local.env ] && source ./.local.env
 
 VERSION=$(cat VERSION)
-BUNDLE_ID=${BUNDLE_ID:-io.github.shotski.Shotski}
+BUNDLE_ID=${BUNDLE_ID:-io.github.chadrosh.Shotski}
 INSTALL=1
 [[ "$1" == "--no-install" ]] && INSTALL=0
 

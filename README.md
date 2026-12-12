@@ -57,6 +57,8 @@ Press **⌥⌘Z**, pick what to capture, and everything you make lands in one fo
 
 ## Download
 
+> The first signed release is on its way. Until it's up, [build from source](#build-from-source): it takes about two minutes.
+
 1. Get **Shotski-x.y.z.dmg** from the [latest release](../../releases/latest).
 2. Open it and drag **Shotski** into **Applications**.
 3. Open Shotski. It lives in the menu bar (no Dock icon).
@@ -110,6 +112,7 @@ The `ai_summary` and `embedding` columns are reserved for future, opt-in AI feat
 ## Contributing
 
 Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md), and run `scripts/check.sh` before opening a PR.
+Found a security problem? See [SECURITY.md](SECURITY.md) and report it privately.
 The one hard rule: keep it local-first. No network calls without a clear opt-in.
 
 ## Versions
