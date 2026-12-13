@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shotski: free screenshots and recordings for your Mac</title>
+<meta name="description" content="A free, open-source screenshot and screen-recording app for the Mac menu bar, with a library you can search by the words in every capture. Everything stays on your Mac.">
+<link rel="icon" type="image/png" href="/favicon.png">
+<meta property="og:title" content="Shotski: free screenshots and recordings for your Mac">
+<meta property="og:description" content="Capture, mark up, record and search every capture by the words in it. Free, open source, and everything stays on your Mac.">
+<meta property="og:image" content="https://getshotski.com/icon.png">
+<style>
+  :root {
+    --blue: #2933F2; --violet: #8C38F2; --red: #FF525C;
+    --ink: #14142B; --muted: #5B5B76; --line: #E6E6F0; --bg: #FAFAFD;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0; color: var(--ink); background: var(--bg);
+    font: 17px/1.55 -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+  }
+  a { color: var(--blue); }
+  .wrap { max-width: 1040px; margin: 0 auto; padding: 0 24px; }
+
+  header.hero {
+    background: linear-gradient(45deg, var(--blue), var(--violet));
+    color: #fff; padding: 28px 0 0;
+  }
+  nav { display: flex; align-items: center; justify-content: space-between; }
+  .brand { display: flex; align-items: center; gap: 10px; color: #fff; text-decoration: none; font-weight: 700; font-size: 19px; }
+  .brand img { width: 34px; height: 34px; border-radius: 8px; }
+  nav .links a { color: #fff; opacity: .9; text-decoration: none; margin-left: 22px; font-size: 15px; }
+  nav .links a:hover { opacity: 1; text-decoration: underline; }
+
+  .pitch { text-align: center; padding: 64px 0 40px; }
+  .pitch h1 { font-size: clamp(34px, 5.2vw, 56px); line-height: 1.08; margin: 0 0 18px; letter-spacing: -0.02em; }
+  .pitch p { font-size: clamp(17px, 2vw, 21px); max-width: 640px; margin: 0 auto 30px; opacity: .92; }
+  .cta { display: inline-flex; flex-wrap: wrap; gap: 12px; justify-content: center; }
+  .btn {
+    display: inline-block; padding: 14px 26px; border-radius: 12px; font-weight: 650;
+    text-decoration: none; font-size: 17px;
+  }
+  .btn.primary { background: #fff; color: var(--blue); box-shadow: 0 6px 20px rgba(10,10,60,.25); }
+  .btn.primary:hover { transform: translateY(-1px); }
+  .btn.ghost { color: #fff; border: 1.5px solid rgba(255,255,255,.6); }
+  .btn.ghost:hover { border-color: #fff; }
+  .fine { font-size: 14px; opacity: .8; margin-top: 14px; }
+
+  .shot { padding-bottom: 0; }
+  .shot img {
+    display: block; width: 100%; max-width: 900px; margin: 0 auto; border-radius: 14px 14px 0 0;
+    box-shadow: 0 -4px 40px rgba(10,10,60,.35); background: #fff;
+  }
+
+  section { padding: 72px 0; }
+  h2 { font-size: 30px; letter-spacing: -0.01em; margin: 0 0 8px; text-align: center; }
+  .sub { text-align: center; color: var(--muted); margin: 0 auto 40px; max-width: 620px; }
+
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 18px; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 22px 22px 20px; }
+  .card h3 { margin: 0 0 6px; font-size: 18px; }
+  .card p { margin: 0; color: var(--muted); font-size: 15.5px; }
+  kbd {
+    font: 600 13px/1 -apple-system, BlinkMacSystemFont, sans-serif; background: #F0F0F8;
+    border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 6px; padding: 3px 6px; color: var(--ink);
+  }
+
+  .private { background: #fff; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+  .private .wrap { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; align-items: center; }
+  .private h2 { text-align: left; }
+  .private ul { margin: 0; padding: 0; list-style: none; }
+  .private li { padding: 10px 0 10px 30px; position: relative; border-bottom: 1px solid var(--line); }
+  .private li:last-child { border-bottom: 0; }
+  .private li::before {
+    content: ""; position: absolute; left: 4px; top: 17px; width: 10px; height: 10px; border-radius: 50%; background: var(--red);
+  }
+
+  ol.steps { counter-reset: s; list-style: none; padding: 0; margin: 0 auto; max-width: 640px; }
+  ol.steps li { counter-increment: s; position: relative; padding: 0 0 18px 48px; }
+  ol.steps li::before {
+    content: counter(s); position: absolute; left: 0; top: -2px; width: 32px; height: 32px; border-radius: 50%;
+    background: linear-gradient(45deg, var(--blue), var(--violet)); color: #fff; font-weight: 700;
+    display: grid; place-items: center; font-size: 15px;
+  }
+  .center { text-align: center; }
+
+  footer { color: var(--muted); font-size: 14px; padding: 36px 0 48px; border-top: 1px solid var(--line); }
+  footer .wrap { display: flex; flex-wrap: wrap; gap: 12px 24px; justify-content: space-between; }
+  footer a { color: var(--muted); }
+
+  @media (max-width: 720px) {
+    nav .links a:not(.gh) { display: none; }
+    .private .wrap { grid-template-columns: 1fr; }
+    section { padding: 56px 0; }
+  }
+  @media (prefers-reduced-motion: reduce) { .btn.primary:hover { transform: none; } }
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <div class="wrap">
+    <nav>
+      <a class="brand" href="/"><img src="/icon.png" alt="">Shotski</a>
+      <div class="links">
+        <a href="#features">Features</a>
+        <a href="#install">Install</a>
+        <a class="gh" href="https://github.com/chadrosh/shotski">GitHub</a>
+      </div>
+    </nav>
+
+    <div class="pitch">
+      <h1>Screenshots and recordings<br>you can actually find again.</h1>
+      <p>Shotski is a free, open-source Mac app for screenshots, video and GIFs. Every capture lands in one library you can search by the words inside it.</p>
+      <div class="cta">
+        <a class="btn primary" href="https://github.com/chadrosh/shotski/releases/latest">Download for Mac</a>
+        <a class="btn ghost" href="https://github.com/chadrosh/shotski">View the source</a>
+      </div>
+      <div class="fine">Free · macOS 15 or later · Apple silicon and Intel</div>
+    </div>
+
+    <div class="shot">
+      <img src="/demo.gif" width="900" alt="The Shotski editor boxing a stat, numbering steps, redacting emails, highlighting and adding a label with an arrow">
+    </div>
+  </div>
+</header>
+
+<section id="features">
+  <div class="wrap">
+    <h2>Everything you capture, in one place</h2>
+    <p class="sub">Press <kbd>⌥⌘Z</kbd>, pick what to grab, and Shotski handles the rest.</p>
+    <div class="grid">
+      <div class="card">
+        <h3>Capture anything</h3>
+        <p>Drag an area, click a window, or grab the whole screen on any display. <kbd>S</kbd> for a screenshot, <kbd>V</kbd> video, <kbd>G</kbd> GIF.</p>
+      </div>
+      <div class="card">
+        <h3>Mark it up</h3>
+        <p>Arrows, boxes, highlighter, text in any font, numbered steps, blur, solid redaction, spotlight and crop. One key per tool.</p>
+      </div>
+      <div class="card">
+        <h3>Search by what's in it</h3>
+        <p>On-device text recognition reads every capture. Find it later by a word in the image, a tag, a note or the app it came from.</p>
+      </div>
+      <div class="card">
+        <h3>Record video and GIFs</h3>
+        <p>Add your microphone, your Mac's sound, or both. Full Retina resolution at 30 or 60 frames per second.</p>
+      </div>
+      <div class="card">
+        <h3>Capture a whole page</h3>
+        <p>Press <kbd>L</kbd> and Shotski scrolls the page for you, stitching one tall image. Sticky headers show up once, not on every screen.</p>
+      </div>
+      <div class="card">
+        <h3>Always a click away</h3>
+        <p>Your latest captures sit in the menu bar. Click to edit, drag into any app, copy, or pin one on screen while you work.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="private">
+  <div class="wrap">
+    <div>
+      <h2>Your screen stays on your Mac</h2>
+      <p class="sub" style="text-align:left;margin:0">Screenshots show passwords, customer data and private messages. Shotski never sends any of it anywhere.</p>
+    </div>
+    <ul>
+      <li>No account and no sign-in</li>
+      <li>No cloud uploads, tracking or analytics</li>
+      <li>Text recognition runs on your Mac, not a server</li>
+      <li>Open source under the MIT license, so anyone can check</li>
+    </ul>
+  </div>
+</section>
+
+<section id="install">
+  <div class="wrap">
+    <h2>Install in a minute</h2>
+    <p class="sub">Signed and notarized, so it opens without any warnings.</p>
+    <ol class="steps">
+      <li>Download the <strong>Shotski .dmg</strong> file from the <a href="https://github.com/chadrosh/shotski/releases/latest">latest release</a>.</li>
+      <li>Open it and drag <strong>Shotski</strong> into <strong>Applications</strong>.</li>
+      <li>Open Shotski. It lives in your menu bar, not the Dock.</li>
+      <li>Press <kbd>⌥⌘Z</kbd>. The first time, macOS asks you to allow <strong>Screen Recording</strong> in System Settings. Turn it on and capture again.</li>
+    </ol>
+    <p class="center" style="margin-top:28px">
+      <a class="btn primary" style="background:linear-gradient(45deg,var(--blue),var(--violet));color:#fff" href="https://github.com/chadrosh/shotski/releases/latest">Download for Mac</a>
+    </p>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <span>Shotski is free and open source (MIT). © 2026 Dangerous Human LLC.</span>
+    <span>
+      <a href="https://github.com/chadrosh/shotski">Source</a> ·
+      <a href="https://github.com/chadrosh/shotski/issues">Report a problem</a> ·
+      <a href="https://github.com/chadrosh/shotski/blob/main/SECURITY.md">Security</a>
+    </span>
+  </div>
+</footer>
+
+</body>
+</html>

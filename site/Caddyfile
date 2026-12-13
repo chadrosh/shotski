@@ -1,0 +1,12 @@
+:{$PORT:8080} {
+	root * /srv
+	encode gzip
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+	@assets path *.png *.gif
+	header @assets Cache-Control "public, max-age=86400"
+	file_server
+}
