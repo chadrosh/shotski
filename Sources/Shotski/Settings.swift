@@ -56,8 +56,26 @@ struct TextStyle: Equatable {
     var effect: TextEffect
 }
 
+/// Command-line test hooks exist only in the bare SwiftPM binary (`.build/release/Shotski`). build.sh compiles them out of
+/// Shotski.app: otherwise another program could launch the installed app with `--grab` and borrow the Screen Recording
+/// permission you gave it.
+enum Tools {
+    /// Tests only: where the library, settings and clipboard live instead of the real ones.
+    private(set) static var sandbox: URL?
+
+    #if !SHOTSKI_APP
+    static func useSandbox(_ dir: URL) {
+        sandbox = dir
+        Settings.d = UserDefaults(suiteName: dir.appendingPathComponent("settings").path)!
+        Settings.saveFolder = dir.appendingPathComponent("Captures", isDirectory: true)
+        Library.pasteboard = NSPasteboard(name: .init("shotski.tests.\(UUID().uuidString)"))
+        Toast.enabled = false
+    }
+    #endif
+}
+
 enum Settings {
-    private static let d = UserDefaults.standard
+    fileprivate(set) static var d = UserDefaults.standard
 
     /// Where captures are written: ~/Pictures/Shotski unless you pick another folder in Settings.
     /// Files already in the folder are indexed where they sit.
@@ -98,6 +116,22 @@ enum Settings {
         set { d.set(newValue, forKey: "copyAfterSave") }
     }
 
+    /// Pick up files that appear in the save folder by themselves. Off when you chose a folder that already
+    /// had files in it and said not to index them.
+    static var autoImport: Bool {
+        get { d.object(forKey: "autoImport") as? Bool ?? true }
+        set { d.set(newValue, forKey: "autoImport") }
+    }
+    /// Window titles can hold names that aren't in the picture (or that you blacked out), so they're only kept if you ask.
+    static var storeWindowTitles: Bool {
+        get { d.bool(forKey: "storeWindowTitles") }
+        set { d.set(newValue, forKey: "storeWindowTitles") }
+    }
+    static var confirmTrash: Bool {
+        get { d.object(forKey: "confirmTrash") as? Bool ?? true }
+        set { d.set(newValue, forKey: "confirmTrash") }
+    }
+
     /// Microphone for videos: a device uniqueID, or nil for none.
     static var micID: String? {
         get { d.string(forKey: "micID") }
@@ -113,13 +147,17 @@ enum Settings {
         set { d.set(newValue.rawValue, forKey: "videoQuality") }
     }
     static var gifFPS: Double { 15 }
+    static let gifWidths: [Double] = [1000, 1600, 4000]
     static var gifMaxWidth: CGFloat {
-        get { CGFloat(d.object(forKey: "gifMaxWidth") as? Double ?? 1600) }
+        get {
+            let w = d.object(forKey: "gifMaxWidth") as? Double ?? 1600
+            return gifWidths.contains(w) ? CGFloat(w) : 1600
+        }
         set { d.set(Double(newValue), forKey: "gifMaxWidth") }
     }
 
     static var lastSizeIndex: Int {
-        get { d.object(forKey: "lastSizeIndex") as? Int ?? 1 }
+        get { min(max(d.object(forKey: "lastSizeIndex") as? Int ?? 1, 0), sizeSteps.count - 1) }
         set { d.set(newValue, forKey: "lastSizeIndex") }
     }
 
@@ -127,11 +165,12 @@ enum Settings {
 
     static var textStyle: TextStyle {
         get {
-            TextStyle(family: d.string(forKey: "textFamily") ?? "Helvetica Neue",
-                      pt: CGFloat(d.object(forKey: "textPt") as? Double ?? 24),
-                      bold: d.object(forKey: "textBold") as? Bool ?? true,
-                      italic: d.bool(forKey: "textItalic"),
-                      effect: TextEffect(rawValue: d.string(forKey: "textEffect") ?? "") ?? .outline)
+            let pt = d.object(forKey: "textPt") as? Double ?? 24
+            return TextStyle(family: d.string(forKey: "textFamily") ?? "Helvetica Neue",
+                             pt: (6.0...400.0).contains(pt) ? CGFloat(pt) : 24,
+                             bold: d.object(forKey: "textBold") as? Bool ?? true,
+                             italic: d.bool(forKey: "textItalic"),
+                             effect: TextEffect(rawValue: d.string(forKey: "textEffect") ?? "") ?? .outline)
         }
         set {
             d.set(newValue.family, forKey: "textFamily"); d.set(Double(newValue.pt), forKey: "textPt")
@@ -141,7 +180,7 @@ enum Settings {
     }
 
     static var lastColorIndex: Int {
-        get { d.integer(forKey: "lastColorIndex") }
+        get { min(max(d.integer(forKey: "lastColorIndex"), 0), palette.count - 1) }
         set { d.set(newValue, forKey: "lastColorIndex") }
     }
 }

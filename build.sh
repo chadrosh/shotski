@@ -13,25 +13,47 @@
 # Screen Recording permission after every rebuild. A local signing identity fixes that.
 set -e
 cd "$(dirname "$0")"
-[ -f .local.env ] && source ./.local.env
+# Releases must not pick up this Mac's personal settings.
+if [[ "$SHOTSKI_RELEASE" != 1 && -f .local.env ]]; then source ./.local.env; fi
 
 VERSION=$(cat VERSION)
 BUNDLE_ID=${BUNDLE_ID:-io.github.chadrosh.Shotski}
 INSTALL=1
-[[ "$1" == "--no-install" ]] && INSTALL=0
+case "$1" in
+  "") ;;
+  --no-install) INSTALL=0 ;;
+  *) echo "Unknown option $1 (did you mean --no-install?)"; exit 64 ;;
+esac
+
+# Replacing the app while it runs could cut off a recording or lose an edit.
+check_not_running() {
+  if pgrep -xq Shotski; then
+    echo "Shotski is running. Quit it from its menu-bar icon (right-click → Quit Shotski), then run this again."
+    echo "To build without installing: ./build.sh --no-install"
+    exit 1
+  fi
+}
+if [[ $INSTALL == 1 ]]; then check_not_running; fi
 
 APP=build/Shotski.app
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
+# The app is built without the command-line test hooks (see Tools in Settings.swift), in a folder of its own,
+# so .build/release/Shotski stays the test binary.
+BUILD=(swift build -c release --scratch-path .build/app -Xswiftc -DSHOTSKI_APP)
 if [[ "$UNIVERSAL" == 1 ]]; then
-  swift build -c release --triple arm64-apple-macosx15.0
-  swift build -c release --triple x86_64-apple-macosx15.0
+  $BUILD --triple arm64-apple-macosx15.0
+  $BUILD --triple x86_64-apple-macosx15.0
   lipo -create -output "$APP/Contents/MacOS/Shotski" \
-    .build/arm64-apple-macosx/release/Shotski .build/x86_64-apple-macosx/release/Shotski
+    .build/app/arm64-apple-macosx/release/Shotski .build/app/x86_64-apple-macosx/release/Shotski
 else
-  swift build -c release
-  cp .build/release/Shotski "$APP/Contents/MacOS/Shotski"
+  $BUILD
+  cp .build/app/release/Shotski "$APP/Contents/MacOS/Shotski"
+fi
+# A message only the test hooks contain. (check.sh makes sure it's still in the test binary.)
+if grep -aq "width and height must be more than 0" "$APP/Contents/MacOS/Shotski"; then
+  echo "The test hooks were built into the app. Something is wrong with this build."; exit 1
 fi
 cp Resources/AppIcon.icns "$APP/Contents/Resources/"
 
@@ -69,9 +91,11 @@ fi
 echo "Built $APP ($VERSION, $BUNDLE_ID)"
 
 if [[ $INSTALL == 1 ]]; then
+  check_not_running       # it may have been opened during the build
   mkdir -p ~/Applications
-  pkill -x Shotski 2>/dev/null || true
+  rm -rf ~/Applications/.Shotski-new.app
+  cp -R "$APP" ~/Applications/.Shotski-new.app
   rm -rf ~/Applications/Shotski.app
-  cp -R "$APP" ~/Applications/
+  mv ~/Applications/.Shotski-new.app ~/Applications/Shotski.app
   echo "Installed ~/Applications/Shotski.app"
 fi

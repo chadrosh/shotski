@@ -4,7 +4,7 @@
 
 # Shotski
 
-A free, open-source screenshot and screen-recording app for the Mac menu bar, with a library that can search the words inside every capture. Everything runs on your Mac. No account, no cloud, no tracking, and nothing is sent over the network.
+A free, open-source screenshot and screen-recording app for the Mac menu bar, with a library that can search the words inside your screenshots. Everything runs on your Mac. No account, no cloud, no tracking, and nothing is sent over the network.
 
 Built by [Chad Rosh](https://github.com/chadrosh) as a replacement for Zapier's Zappy, which he used every day.
 
@@ -50,10 +50,10 @@ Press **⌥⌘Z**, pick what to capture, and everything you make lands in one fo
 | Capture (**⌥⌘Z**) | Drag an area, click a window, or press ↩ for the full screen. **S** screenshot, **V** video, **G** GIF, **L** scrolling capture. Esc cancels. |
 | Editor | Arrows, lines, boxes, circles, highlighter, pen, text, numbered steps, blur, solid redaction, spotlight and crop. One-key tools, undo, copy the text in an image, pin it on screen. |
 | Text | Any installed font and size, bold and italic, and Plain / Outline / Shadow / Box styles. |
-| Video and GIF | Pick a microphone and/or computer sound, then press Start. Full Retina resolution at 30 or 60 fps. |
-| Scrolling capture | Shotski scrolls the page and stitches one tall image. Sticky headers and fixed side columns appear once. Move the pointer off to pause, Esc to finish. |
+| Video and GIF | Pick a microphone and/or computer sound for a video, then press Start. Videos keep full Retina resolution at 30 or 60 fps. GIFs have no sound and play at 15 fps. |
+| Scrolling capture | Shotski scrolls the page and stitches one tall image. Sticky headers and fixed side columns appear once. Move the pointer off to pause, Done or Esc to finish, Cancel to throw it away. |
 | Menu-bar dropdown | Your latest captures. Click to edit, hover to copy, pin or show in Finder, or drag into any app. |
-| Library (**⌥⇧⌘L**) | Search every capture by the words in it, plus file names, tags, notes and the app it came from. |
+| Library (**⌥⇧⌘L**) | Search screenshots by the words in them, and everything by file name, title, tags, notes and the app it came from. |
 
 ## Download
 
@@ -74,7 +74,14 @@ Optional permissions, asked only when you use the feature:
 ## Where your captures go
 
 Captures are saved to `~/Pictures/Shotski`, and you can pick any folder in Settings (right-click the menu-bar icon).
-Files already in that folder are indexed where they sit; nothing is moved or renamed.
+If you pick a folder that already has pictures or videos in it, Shotski asks before adding them. Files are indexed where they
+sit; nothing is moved or renamed.
+
+The library is a file on your Mac. For each capture it keeps the file's path, date and size, the app it came from, any title,
+tags or notes you add, and, for pictures, the words in them. It isn't encrypted beyond what macOS does for your disk. Window
+titles are only kept if you turn that on in Settings. Moving a capture to the Trash from the library erases its entry.
+
+**Hiding something private?** Use the solid black box. Blur is for looks: short text can sometimes be worked out from a blurred picture.
 
 ## Build from source
 
@@ -82,7 +89,7 @@ You need macOS 15 and Swift 6 (Xcode or just the Command Line Tools: `xcode-sele
 
 ```sh
 git clone https://github.com/chadrosh/shotski.git && cd shotski
-./build.sh                 # builds, signs, installs ~/Applications/Shotski.app
+./build.sh                 # builds, signs, installs ~/Applications/Shotski.app (quit Shotski first)
 ```
 
 macOS ties the Screen Recording permission to the app's signature. With the default ad-hoc signature, it asks again after
@@ -101,7 +108,8 @@ echo 'SIGN_IDENTITY="Shotski Local Signing"' >> .local.env
 |---|---|
 | `Capture.swift` | Selection overlay on every screen, window picking, ScreenCaptureKit grabs |
 | `Editor.swift` | Markup editor, renderer, text styles |
-| `Recorder.swift`, `RecordSetup.swift` | Video/GIF recording (AVAssetWriter), mic and system audio |
+| `Recorder.swift`, `RecordSetup.swift` | Screen recording, mic and system audio, recovery after a crash |
+| `MovieWriter.swift`, `MovieExport.swift` | Writing the video file, mixing sound, making GIFs |
 | `ScrollCapture.swift` | Scrolling capture and the frame stitcher |
 | `DB.swift`, `Library.swift`, `LibraryWindow.swift` | SQLite + FTS5 library, OCR, search UI |
 | `Recents.swift`, `main.swift`, `Settings.swift` | Menu-bar dropdown, app delegate, preferences |

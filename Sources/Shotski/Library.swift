@@ -7,7 +7,7 @@ import ImageIO
 final class Library {
     static let shared = Library()
     private let ocrQueue = DispatchQueue(label: "shotski.ocr", qos: .utility)
-    private var ocrRunning = false
+    private var ocrRunning = false      // only touched on ocrQueue
     static let changed = Notification.Name("ShotskiLibraryChanged")
 
     // MARK: names
@@ -30,30 +30,84 @@ final class Library {
         return url
     }
 
+    /// A private spot on the same disk as `folder` to write a file before it shows up there finished.
+    static func stage(for folder: URL, ext: String) throws -> URL {
+        let fm = FileManager.default
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        let dir = try fm.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: folder, create: true)
+        return dir.appendingPathComponent("output.\(ext)")
+    }
+    static func unstage(_ staged: URL) { try? FileManager.default.removeItem(at: staged.deletingLastPathComponent()) }
+
+    /// Moves a finished file into `folder` under a free name. Never replaces a file; on error the source is still there.
+    static func place(_ file: URL, as name: String, in folder: URL) throws -> URL {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for attempt in 0... {
+            let dest = uniqueURL(name, in: folder)
+            do { try FileManager.default.moveItem(at: file, to: dest); return dest }
+            catch CocoaError.fileWriteFileExists where attempt < 20 { continue }   // someone took the name first
+        }
+        throw CocoaError(.fileWriteFileExists)
+    }
+
+    /// Image pixels per screen point. Shotski and macOS tag Retina shots 144 DPI; untagged files go by size.
+    static func pxScale(_ src: CGImageSource, width: Int, height: Int) -> CGFloat {
+        let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any]
+        if let dpi = (props?[kCGImagePropertyDPIWidth] as? NSNumber)?.doubleValue {
+            if abs(dpi - 144) < 1 { return 2 }
+            if abs(dpi - 72) < 1 { return 1 }
+        }
+        return (width >= 2200 || height >= 1400) ? 2 : 1
+    }
+
+    /// Opens an image file with its scale.
+    static func load(_ url: URL) -> (image: CGImage, pxScale: CGFloat)? {
+        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let img = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return nil }
+        return (img, pxScale(src, width: img.width, height: img.height))
+    }
+
+    static func pixelSize(_ url: URL) -> (Int, Int)? {
+        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let p = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
+              let w = p[kCGImagePropertyPixelWidth] as? Int, let h = p[kCGImagePropertyPixelHeight] as? Int else { return nil }
+        return (w, h)
+    }
+
     // MARK: save
 
     /// Saves a PNG, adds it to the library, queues OCR. Returns the file URL.
     @discardableResult
     func savePNG(_ image: CGImage, sourceApp: String, windowTitle: String, pxScale: CGFloat = 1) -> URL? {
         let folder = Settings.saveFolder
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let url = Library.uniqueURL(Library.fileName(prefix: "Screen Shot", ext: "png"), in: folder)
-        guard let dest = CGImageDestinationCreateWithURL(url as CFURL, "public.png" as CFString, 1, nil) else { return nil }
+        // Written elsewhere and moved in when complete, so a full disk can't leave half a PNG in your folder.
+        guard let staged = try? Library.stage(for: folder, ext: "png") else { return nil }
+        defer { Library.unstage(staged) }
+        guard let dest = CGImageDestinationCreateWithURL(staged as CFURL, "public.png" as CFString, 1, nil) else { return nil }
         // Tag Retina shots at 144 DPI so they paste into docs at their real size, with every pixel kept.
         let dpi = 72 * max(pxScale, 1)
         CGImageDestinationAddImage(dest, image, [kCGImagePropertyDPIWidth: dpi, kCGImagePropertyDPIHeight: dpi] as CFDictionary)
-        guard CGImageDestinationFinalize(dest) else { return nil }
+        guard CGImageDestinationFinalize(dest),
+              let url = try? Library.place(staged, as: Library.fileName(prefix: "Screen Shot", ext: "png"), in: folder) else { return nil }
         let id = DB.shared.insert(path: url.path, kind: "png", createdAt: Date(), width: image.width, height: image.height,
                                   bytes: fileSize(url), sourceApp: sourceApp, windowTitle: windowTitle)
-        ocr(id: id, url: url)
+        if id > 0 { ocr(id: id, url: url) } else { Library.reportNotIndexed() }
         NotificationCenter.default.post(name: Library.changed, object: nil)
         return url
     }
 
     func addRecording(_ url: URL, kind: String, width: Int, height: Int, sourceApp: String, windowTitle: String) {
-        DB.shared.insert(path: url.path, kind: kind, createdAt: Date(), width: width, height: height,
-                         bytes: fileSize(url), sourceApp: sourceApp, windowTitle: windowTitle)
+        let id = DB.shared.insert(path: url.path, kind: kind, createdAt: Date(), width: width, height: height,
+                                  bytes: fileSize(url), sourceApp: sourceApp, windowTitle: windowTitle)
+        if id == 0 { Library.reportNotIndexed() }
         NotificationCenter.default.post(name: Library.changed, object: nil)
+    }
+
+    /// The file itself is fine; only the library entry is missing. Shown after the "Saved" message.
+    private static func reportNotIndexed() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+            Toast.show("Saved to your folder, but it couldn't be added to the library. Check your disk space, then use Re-scan in Settings.", seconds: 6)
+        }
     }
 
     func fileSize(_ url: URL) -> Int64 {
@@ -62,37 +116,48 @@ final class Library {
 
     // MARK: import existing folder
 
-    /// Indexes every capture already in the save folder (in place — nothing is moved or renamed).
-    /// Returns how many new files were added.
+    static let mediaTypes = ["png", "jpg", "jpeg", "gif", "mp4", "mov"]
+
+    /// Pictures and videos sitting directly in a folder. Subfolders, hidden files and links are left out.
+    static func media(in folder: URL) -> [URL] {
+        let keys: [URLResourceKey] = [.creationDateKey, .fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey]
+        let items = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles])) ?? []
+        return items.filter { url in
+            guard mediaTypes.contains(url.pathExtension.lowercased()),
+                  let v = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]) else { return false }
+            return v.isRegularFile == true && v.isSymbolicLink != true
+        }
+    }
+
+    /// Indexes every capture already in the save folder (in place — nothing is moved or renamed), and
+    /// re-reads files whose contents changed since. Returns how many new files were added.
     @discardableResult
     func importFolder(_ folder: URL = Settings.saveFolder) -> Int {
-        let fm = FileManager.default
-        guard let items = try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.creationDateKey, .fileSizeKey],
-                                                      options: [.skipsHiddenFiles]) else { return 0 }
-        var added = 0
-        for url in items {
-            let ext = url.pathExtension.lowercased()
-            guard ["png", "jpg", "jpeg", "gif", "mp4", "mov"].contains(ext) else { continue }
-            if DB.shared.hasPath(url.path) { continue }
+        var added = 0, changed = 0
+        for url in Library.media(in: folder) {
             let vals = try? url.resourceValues(forKeys: [.creationDateKey, .fileSizeKey])
-            let date = Library.dateFromName(url.lastPathComponent) ?? vals?.creationDate ?? Date()
-            var w = 0, h = 0
+            let bytes = Int64(vals?.fileSize ?? 0)
+            let known = DB.shared.known(url.path)
+            if let known, known.bytes == bytes || bytes == 0 { continue }
             let kind: String
-            switch ext {
+            switch url.pathExtension.lowercased() {
             case "gif": kind = "gif"
             case "mp4", "mov": kind = "mp4"
             default: kind = "png"
             }
-            if kind != "mp4", let src = CGImageSourceCreateWithURL(url as CFURL, nil),
-               let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any] {
-                w = props[kCGImagePropertyPixelWidth] as? Int ?? 0
-                h = props[kCGImagePropertyPixelHeight] as? Int ?? 0
+            let (w, h) = kind == "mp4" ? (0, 0) : Library.pixelSize(url) ?? (0, 0)
+            if let known {
+                // Say you blacked something out in Preview: the old words must not stay searchable.
+                if kind != "mp4", DB.shared.fileChanged(known.id, width: w, height: h, bytes: bytes) { changed += 1 }
+                continue
             }
-            DB.shared.insert(path: url.path, kind: kind, createdAt: date, width: w, height: h,
-                             bytes: Int64(vals?.fileSize ?? 0))
+            let date = Library.dateFromName(url.lastPathComponent) ?? vals?.creationDate ?? Date()
+            guard DB.shared.insert(path: url.path, kind: kind, createdAt: date, width: w, height: h, bytes: bytes) > 0 else {
+                Library.reportNotIndexed(); break
+            }
             added += 1
         }
-        if added > 0 { NotificationCenter.default.post(name: Library.changed, object: nil) }
+        if added + changed > 0 { DispatchQueue.main.async { NotificationCenter.default.post(name: Library.changed, object: nil) } }
         return added
     }
 
@@ -109,69 +174,92 @@ final class Library {
 
     func ocr(id: Int64, url: URL) {
         ocrQueue.async {
-            let text = Library.recognizeText(url) ?? ""
-            DB.shared.update(id, ocrText: text)
+            Library.readText(id: id, url: url)
             DispatchQueue.main.async { NotificationCenter.default.post(name: Library.changed, object: id) }
+        }
+    }
+
+    /// Reads one file's text into the library. False only if the library itself couldn't be written.
+    @discardableResult
+    private static func readText(id: Int64, url: URL) -> Bool {
+        autoreleasepool {
+            if let t = recognizeText(url) { return DB.shared.update(id, ocrText: t) || DB.shared.get(id) == nil }
+            return DB.shared.markOCRFailed(id)
         }
     }
 
     static func recognizeText(_ url: URL) -> String? {
         guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
               let img = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return nil }
-        return recognizeText(img)
+        let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any]
+        let turned = (props?[kCGImagePropertyOrientation] as? UInt32).flatMap { CGImagePropertyOrientation(rawValue: $0) }
+        return recognizeText(img, orientation: turned ?? .up)
     }
 
-    static func recognizeText(_ img: CGImage) -> String? {
+    static func recognizeText(_ img: CGImage, orientation: CGImagePropertyOrientation = .up) -> String? {
         let req = VNRecognizeTextRequest()
         req.recognitionLevel = .accurate
         req.usesLanguageCorrection = true
-        let handler = VNImageRequestHandler(cgImage: img, options: [:])
+        let handler = VNImageRequestHandler(cgImage: img, orientation: orientation, options: [:])
         do { try handler.perform([req]) } catch { return nil }
         return (req.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
     }
 
     /// Works through captures that have no OCR yet, a batch at a time, in the background.
     func backfillOCR() {
-        guard !ocrRunning else { return }
-        ocrRunning = true
-        ocrQueue.async { [weak self] in
-            var done = 0
-            while true {
-                let batch = DB.shared.pendingOCR(limit: 25)
-                if batch.isEmpty { break }
-                for c in batch {
-                    autoreleasepool {
-                        if let t = Library.recognizeText(c.url) { DB.shared.update(c.id, ocrText: t) }
-                        else { DB.shared.markOCRDone(c.id) }
-                    }
-                    done += 1
-                }
-                DispatchQueue.main.async { NotificationCenter.default.post(name: Library.changed, object: nil) }
-            }
-            NSLog("Shotski OCR backfill finished: \(done) files")
-            self?.ocrRunning = false
+        ocrQueue.async {
+            guard !self.ocrRunning else { return }
+            self.ocrRunning = true
+            self.backfillBatch(done: 0)
         }
+    }
+
+    private func backfillBatch(done: Int) {
+        let batch = DB.shared.pendingOCR(limit: 10)
+        var ok = true
+        for c in batch where ok { ok = Library.readText(id: c.id, url: c.url) }
+        if !batch.isEmpty { DispatchQueue.main.async { NotificationCenter.default.post(name: Library.changed, object: nil) } }
+        guard !batch.isEmpty, ok else {
+            // Not ok = the library can't be written (full disk?). Stop rather than spin; the next launch or re-scan resumes.
+            NSLog("Shotski OCR backfill \(ok ? "finished" : "stopped early"): \(done) files")
+            ocrRunning = false
+            return
+        }
+        // Go to the back of the line, so a screenshot you just took is read before the rest of the backlog.
+        ocrQueue.async { self.backfillBatch(done: done + batch.count) }
     }
 
     // MARK: clipboard
 
-    static func copyImage(_ img: CGImage, pxScale: CGFloat = 1) {
+    static var pasteboard = NSPasteboard.general
+
+    /// Returns false if the clipboard wasn't changed.
+    @discardableResult
+    static func copyImage(_ img: CGImage, pxScale: CGFloat = 1) -> Bool {
         let rep = NSBitmapImageRep(cgImage: img)
         let s = max(pxScale, 1)
         rep.size = NSSize(width: CGFloat(img.width) / s, height: CGFloat(img.height) / s)   // full pixels, right size
-        guard let data = rep.representation(using: .png, properties: [:]) else { return }
-        let pb = NSPasteboard.general
-        pb.clearContents()
-        pb.setData(data, forType: .png)
+        guard let data = rep.representation(using: .png, properties: [:]) else { return false }
+        pasteboard.clearContents()
+        return pasteboard.setData(data, forType: .png)
     }
 
-    static func copyFile(_ url: URL) {
-        let pb = NSPasteboard.general
-        pb.clearContents()
+    @discardableResult
+    static func copyText(_ s: String) -> Bool {
+        pasteboard.clearContents()
+        return pasteboard.setString(s, forType: .string)
+    }
+
+    /// Copies and says what happened.
+    static func copyFileWithToast(_ url: URL) { Toast.show(copyFile(url) ? "Copied" : "Couldn't copy \(url.lastPathComponent)") }
+
+    @discardableResult
+    static func copyFile(_ url: URL) -> Bool {
+        guard FileManager.default.fileExists(atPath: url.path) else { return false }
+        pasteboard.clearContents()
         if ["png", "jpg", "jpeg"].contains(url.pathExtension.lowercased()), let img = NSImage(contentsOf: url) {
-            pb.writeObjects([url as NSURL, img])
-        } else {
-            pb.writeObjects([url as NSURL])
+            return pasteboard.writeObjects([url as NSURL, img])
         }
+        return pasteboard.writeObjects([url as NSURL])
     }
 }

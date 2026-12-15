@@ -18,7 +18,11 @@ final class Stitcher {
     private var footer = -1
     private var bands: [Range<Int>] = []
     private var prevBuf: [UInt8] = []
-    private var pieces: [(img: CGImage, y: Int, rows: Int, moving: [Bool])] = []   // moving: per pixel column
+    private var pieces: [(img: CGImage, rows: Int, moving: [Bool])] = []   // only the new rows; moving: per pixel column
+    /// The image is as big as we'll make it. What's captured so far is fine.
+    private(set) var isFull = false
+    static let maxPixels = 75_000_000          // about 300 MB while stitching; reaches maxHeight up to 3,000 px wide
+    static let maxPieces = 4000
     private(set) var totalHeight = 0
     private(set) var lastShift = 0
 
@@ -27,8 +31,8 @@ final class Stitcher {
     func add(_ img: CGImage) -> Int {
         if first == nil {
             width = img.width; height = img.height
-            let bw = max(1, width / Stitcher.bandCount)
-            bands = (0..<Stitcher.bandCount).map { i in i * bw ..< (i == Stitcher.bandCount - 1 ? width : (i + 1) * bw) }
+            let n = min(Stitcher.bandCount, max(width, 1)), bw = width / n      // never more bands than pixels
+            bands = (0..<n).map { i in i * bw ..< (i == n - 1 ? width : (i + 1) * bw) }
         }
         guard img.width == width, img.height == height,
               let (cur, curRow, buf) = Stitcher.hashes(img, bands: bands) else { return -1 }
@@ -65,11 +69,24 @@ final class Stitcher {
                 for x in r { moving[x] = columnAgrees(x, cur: buf, shift: best, lo: lo, hi: hi) }
             }
         }
-        pieces.append((img, hi - best, best, moving))
+        guard (totalHeight + best) * width <= Stitcher.maxPixels, pieces.count < Stitcher.maxPieces else { isFull = true; return 0 }
+        // Keep only the new rows. A plain crop would hold on to the whole frame, and slow scrolling makes thousands.
+        guard let strip = Stitcher.copyRows(img, y: hi - best, rows: best) else { isFull = true; return 0 }
+        pieces.append((strip, best, moving))
         totalHeight += best
         lastShift = best
         last = img; prev = cur; prevRow = curRow; prevBuf = buf
         return best
+    }
+
+    private static func copyRows(_ img: CGImage, y: Int, rows: Int) -> CGImage? {
+        guard let part = img.cropping(to: CGRect(x: 0, y: y, width: img.width, height: rows)),
+              let ctx = CGContext(data: nil, width: img.width, height: rows, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: img.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        ctx.interpolationQuality = .none
+        ctx.draw(part, in: CGRect(x: 0, y: 0, width: img.width, height: rows))
+        return ctx.makeImage()
     }
 
     private func columnAgrees(_ x: Int, cur: [UInt8], shift: Int, lo: Int, hi: Int) -> Bool {
@@ -110,7 +127,7 @@ final class Stitcher {
                 let m = p.moving[x]; var e = x
                 while e < W && p.moving[e] == m { e += 1 }
                 if m {
-                    draw(p.img, CGRect(x: x, y: p.y, width: e - x, height: p.rows), at: y)
+                    draw(p.img, CGRect(x: x, y: 0, width: e - x, height: p.rows), at: y)
                 } else {
                     ctx.setFillColor(bg)
                     ctx.fill(CGRect(x: x, y: H - y - p.rows, width: e - x, height: p.rows))
@@ -217,13 +234,17 @@ final class ScrollCapture: NSObject {
     private var primary: NSButton!
     private var autoBox: NSButton!
     private var running = false
-    private var finishing = false
+    private var over = false            // finished or cancelled; nothing more may be saved
+    var isRunning: Bool { running }
     private let stitcher = Stitcher()
-    private var savedMouse: CGPoint?
 
     static let maxHeight = 25_000   // pixels; stops runaway pages
 
     static func show(rect: NSRect, sourceApp: String, windowTitle: String) {
+        guard current?.running != true else { return }
+        guard rect.width >= 40, rect.height >= 120 else {
+            Toast.show("Pick a bigger area for a scrolling capture", seconds: 3); return
+        }
         current?.dismiss()
         let s = ScrollCapture(rect: rect, sourceApp: sourceApp, windowTitle: windowTitle)
         current = s
@@ -314,10 +335,8 @@ final class ScrollCapture: NSObject {
         Toast.show("To scroll for you, allow Shotski in System Settings → Privacy & Security → Accessibility. Until then, scroll by hand.", seconds: 6)
     }
 
-    @objc func cancelTapped() {
-        if running { finish(); return }      // while capturing, Cancel/Esc keeps what you have
-        dismiss()
-    }
+    /// Cancel throws the capture away. (Done, or Esc while it's scrolling, keeps it.)
+    @objc func cancelTapped() { dismiss() }
 
     /// Debug: `--scrolltest x y w h` (Cocoa coords) runs an auto-scrolling capture straight away.
     static var debug = false
@@ -334,6 +353,7 @@ final class ScrollCapture: NSObject {
     }
 
     private var monitors: [Any] = []
+    private var pxScale: CGFloat = 2
 
     private func start() {
         running = true
@@ -341,7 +361,7 @@ final class ScrollCapture: NSObject {
         setPrimary("Done  ↩")
         let auto = Settings.autoScroll && ScrollCapture.canAutoScroll
         if Settings.autoScroll && !auto { askAccessibility() }
-        status.stringValue = auto ? "Scrolling… press Done or Esc to stop" : "Scroll down slowly, then press Done (or Esc)"
+        status.stringValue = auto ? "Scrolling… press Done or Esc to stop" : "Scroll down slowly, then click Done"
         // Esc anywhere stops and saves what we have.
         let esc: (NSEvent) -> Void = { [weak self] e in if e.keyCode == 53 { self?.finish() } }
         if let g = NSEvent.addGlobalMonitorForEvents(matching: .keyDown, handler: esc) { monitors.append(g) }
@@ -365,7 +385,8 @@ final class ScrollCapture: NSObject {
                         try await Task.sleep(nanoseconds: 150_000_000)
                         continue
                     }
-                    let img = try await Grabber.area(rect)
+                    let (img, scale) = try await Grabber.area(rect)
+                    pxScale = scale
                     guard running else { break }
                     let added = stitcher.add(img)
                     if added == 0 { still += 1 } else if added > 0 { still = 0 }
@@ -375,20 +396,26 @@ final class ScrollCapture: NSObject {
                     if auto {
                         status.stringValue = "Scrolling… \(px) · move the pointer away to pause · Esc to stop"
                     } else {
-                        status.stringValue = added < 0 ? "Too fast: scroll back up a little · \(px)" : "Keep scrolling slowly… \(px) · Done or Esc"
+                        status.stringValue = added < 0 ? "Too fast: scroll back up a little · \(px)" : "Keep scrolling slowly… \(px) · click Done to save"
                     }
-                    if stitcher.totalHeight >= ScrollCapture.maxHeight { finish(); return }
+                    if stitcher.isFull || stitcher.totalHeight >= ScrollCapture.maxHeight {
+                        finish(warning: "Stopped at the size limit, so the page may continue"); return
+                    }
                     if auto {
                         // Bottom of the page (nothing moves), or it can't line frames up.
-                        if still >= 3 || lost >= 2 { finish(); return }
+                        if still >= 3 { finish(); return }
+                        if lost >= 2 { finish(warning: "Couldn't follow the page any further. Check the bottom of the image"); return }
                         ScrollCapture.scroll(by: stepPoints)
                         try await Task.sleep(nanoseconds: 450_000_000)   // let smooth scrolling settle
                     } else {
                         try await Task.sleep(nanoseconds: 40_000_000)
                     }
                 } catch {
-                    Toast.show("Scrolling capture failed: \(error.localizedDescription)", seconds: 4)
-                    running = false; dismiss(); return
+                    guard running else { return }
+                    // Keep whatever was captured before it failed.
+                    if stitcher.totalHeight > 0 { finish(warning: "Scrolling stopped early: \(error.localizedDescription)") }
+                    else { Toast.show("Scrolling capture failed: \(error.localizedDescription)", seconds: 4); dismiss() }
+                    return
                 }
             }
         }
@@ -400,24 +427,28 @@ final class ScrollCapture: NSObject {
         e.post(tap: .cghidEventTap)
     }
 
-    private func finish() {
-        guard !finishing else { return }
-        finishing = true
-        running = false
-        monitors.forEach { NSEvent.removeMonitor($0) }; monitors = []
-        if let m = savedMouse { CGWarpMouseCursorPosition(m) }
+    /// `warning` is shown instead of the usual message when the image may not be the whole page.
+    private func finish(warning: String? = nil) {
+        guard !over else { return }
         dismiss()
         guard let img = stitcher.compose() else { Toast.show("Nothing captured"); return }
-        let scale = Grabber.screen(for: rect)?.backingScaleFactor ?? 2
-        if let url = Library.shared.savePNG(img, sourceApp: sourceApp, windowTitle: windowTitle, pxScale: scale) {
-            Library.copyImage(img, pxScale: scale)
-            Toast.show("Saved and copied: \(img.width) × \(img.height) px", detail: url.lastPathComponent, seconds: 2.5)
+        guard let url = Library.shared.savePNG(img, sourceApp: sourceApp, windowTitle: windowTitle, pxScale: pxScale) else {
+            EditorWindowController.open(image: img, pointScale: pxScale, sourceApp: sourceApp, windowTitle: windowTitle)
+            Toast.show("Couldn't save to \(Settings.saveFolder.path). The capture is open in the editor.", seconds: 6)
+            return
         }
+        let copied = Settings.copyAfterSave && Library.copyImage(img, pxScale: pxScale)
+        Toast.show(warning.map { "Saved. \($0)" } ?? "\(copied ? "Saved and copied" : "Saved"): \(img.width) × \(img.height) px",
+                   detail: url.lastPathComponent, seconds: warning == nil ? 2.5 : 6)
     }
 
+    /// Ends the session, whatever state it's in: stops scrolling, lets go of the keyboard and closes the bar.
     func dismiss() {
+        over = true
+        running = false
+        monitors.forEach { NSEvent.removeMonitor($0) }; monitors = []
         outline?.orderOut(nil); outline = nil
         bar?.orderOut(nil); bar = nil
-        if ScrollCapture.current === self && !running { ScrollCapture.current = nil }
+        if ScrollCapture.current === self { ScrollCapture.current = nil }
     }
 }

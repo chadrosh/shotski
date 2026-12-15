@@ -1,3 +1,4 @@
+#if !SHOTSKI_APP      // test code; build.sh leaves it out of Shotski.app
 import AppKit
 import ImageIO
 import UniformTypeIdentifiers
@@ -136,7 +137,7 @@ enum Demo {
         CGImageDestinationSetProperties(d, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFLoopCount: 0]] as CFDictionary)
         for (f, delay) in frames {
             let props = [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: delay, kCGImagePropertyGIFUnclampedDelayTime: delay]] as CFDictionary
-            CGImageDestinationAddImage(d, Recorder.scaled(f, maxWidth: maxW), props)
+            CGImageDestinationAddImage(d, MovieExport.scaled(f, maxWidth: maxW), props)
         }
         let ok = CGImageDestinationFinalize(d)
         print(ok ? "wrote \(out) (\(frames.count) frames)" : "gif failed")
@@ -146,3 +147,4 @@ enum Demo {
         exit(0)
     }
 }
+#endif

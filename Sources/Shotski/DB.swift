@@ -33,17 +33,39 @@ final class DB {
     private let lock = NSRecursiveLock()
 
     static var supportDir: URL {
+        if let s = Tools.sandbox {
+            try? FileManager.default.createDirectory(at: s, withIntermediateDirectories: true)
+            return s
+        }
         let u = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Shotski", isDirectory: true)
         try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true)
         return u
     }
 
-    private init() {
-        let path = DB.supportDir.appendingPathComponent("library.sqlite").path
-        sqlite3_open_v2(path, &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX, nil)
+    private convenience init() { self.init(path: DB.supportDir.appendingPathComponent("library.sqlite").path) }
+
+    init(path: String) {
+        guard sqlite3_open_v2(path, &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX, nil) == SQLITE_OK else {
+            NSLog("Shotski can't open its library: \(String(cString: sqlite3_errmsg(db)))")
+            sqlite3_close(db); db = nil
+            Toast.show("Can't open the Shotski library. New captures still save to your folder.", seconds: 6)
+            return
+        }
+        sqlite3_busy_timeout(db, 1000)
         exec("PRAGMA journal_mode=WAL;")
+        exec("PRAGMA secure_delete=ON;")     // deleted text is overwritten, not just unlinked
         migrate()
+        scrubDeleted()
+    }
+
+    /// Versions before this one kept the text, notes and title of captures you had moved to the Trash. Clear those once.
+    private func scrubDeleted() {
+        exec("INSERT INTO captures_fts(captures_fts, rank) VALUES('secure-delete', 1);")
+        guard scalar("SELECT COUNT(*) FROM meta WHERE key='scrubbed'") == 0 else { return }
+        for id in ids("SELECT id FROM captures WHERE deleted=1 AND path NOT LIKE 'deleted:%'") where !markDeleted(id) { return }
+        if exec("INSERT INTO captures_fts(captures_fts) VALUES('optimize');") { run("INSERT OR REPLACE INTO meta VALUES('scrubbed','1')") }
+        exec("PRAGMA wal_checkpoint(TRUNCATE);")
     }
 
     private func migrate() {
@@ -79,6 +101,7 @@ final class DB {
     @discardableResult
     func exec(_ sql: String) -> Bool {
         lock.lock(); defer { lock.unlock() }
+        guard db != nil else { return false }
         var err: UnsafeMutablePointer<CChar>?
         let rc = sqlite3_exec(db, sql, nil, nil, &err)
         if rc != SQLITE_OK, let err { NSLog("Shotski SQL error: \(String(cString: err))"); sqlite3_free(err) }
@@ -87,7 +110,17 @@ final class DB {
 
     // MARK: statements
 
+    /// Runs `body` as one all-or-nothing change.
+    private func transaction(_ body: () -> Bool) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        guard exec("BEGIN IMMEDIATE") else { return false }
+        if body(), exec("COMMIT") { return true }
+        exec("ROLLBACK")
+        return false
+    }
+
     private func prepare(_ sql: String) -> OpaquePointer? {
+        guard db != nil else { return nil }
         var st: OpaquePointer?
         if sqlite3_prepare_v2(db, sql, -1, &st, nil) != SQLITE_OK {
             NSLog("Shotski prepare failed: \(String(cString: sqlite3_errmsg(db))) — \(sql)")
@@ -134,6 +167,15 @@ final class DB {
         return sqlite3_step(st) == SQLITE_ROW ? sqlite3_column_int64(st, 0) : 0
     }
 
+    private func ids(_ sql: String) -> [Int64] {
+        lock.lock(); defer { lock.unlock() }
+        guard let st = prepare(sql) else { return [] }
+        defer { sqlite3_finalize(st) }
+        var out: [Int64] = []
+        while sqlite3_step(st) == SQLITE_ROW { out.append(sqlite3_column_int64(st, 0)) }
+        return out
+    }
+
     // MARK: captures
 
     private let cols = "id,path,kind,created_at,width,height,bytes,source_app,window_title,title,note,tags,ocr_text,favorite"
@@ -147,61 +189,92 @@ final class DB {
                 favorite: sqlite3_column_int(st, 13) != 0)
     }
 
-    func hasPath(_ path: String) -> Bool {
-        scalar("SELECT COUNT(*) FROM captures WHERE path=?", [path]) > 0
+    /// The capture already stored for a path, with the file size it had when it was indexed.
+    func known(_ path: String) -> (id: Int64, bytes: Int64)? {
+        lock.lock(); defer { lock.unlock() }
+        let id = scalar("SELECT id FROM captures WHERE path=?", [path])
+        return id > 0 ? (id, scalar("SELECT bytes FROM captures WHERE id=?", [id])) : nil
     }
 
-    /// Insert a capture (or return the existing id for that path).
+    /// The file at this path was changed outside Shotski: forget its old text and read it again.
+    @discardableResult
+    func fileChanged(_ id: Int64, width: Int, height: Int, bytes: Int64) -> Bool {
+        transaction {
+            run("UPDATE captures SET width=?, height=?, bytes=?, ocr_text='', ocr_done=0 WHERE id=? AND deleted=0", [width, height, bytes, id])
+                && reindex(id)
+        }
+    }
+
+    /// Insert a capture (or return the existing id for that path). Returns 0 if it couldn't be stored.
     @discardableResult
     func insert(path: String, kind: String, createdAt: Date, width: Int, height: Int, bytes: Int64,
                 sourceApp: String = "", windowTitle: String = "") -> Int64 {
         lock.lock(); defer { lock.unlock() }
         let existing = scalar("SELECT id FROM captures WHERE path=?", [path])
         if existing > 0 { return existing }
-        run("""
-            INSERT INTO captures(path,kind,created_at,width,height,bytes,source_app,window_title)
-            VALUES(?,?,?,?,?,?,?,?)
-            """, [path, kind, createdAt.timeIntervalSince1970, width, height, bytes, sourceApp, windowTitle])
-        let id = sqlite3_last_insert_rowid(db)
-        reindex(id)
-        return id
+        var id: Int64 = 0
+        let ok = transaction {
+            guard run("""
+                INSERT INTO captures(path,kind,created_at,width,height,bytes,source_app,window_title)
+                VALUES(?,?,?,?,?,?,?,?)
+                """, [path, kind, createdAt.timeIntervalSince1970, width, height, bytes, sourceApp, windowTitle]) else { return false }
+            id = sqlite3_last_insert_rowid(db)
+            return reindex(id)
+        }
+        return ok ? id : 0
     }
 
     func get(_ id: Int64) -> Capture? {
         lock.lock(); defer { lock.unlock() }
-        guard let st = prepare("SELECT \(cols) FROM captures WHERE id=?") else { return nil }
+        guard let st = prepare("SELECT \(cols) FROM captures WHERE id=? AND deleted=0") else { return nil }
         defer { sqlite3_finalize(st) }
         bind(st, [id])
         return sqlite3_step(st) == SQLITE_ROW ? row(st) : nil
     }
 
-    /// Keeps the full-text index in step with a row: delete by rowid, then insert.
-    func reindex(_ id: Int64) {
-        lock.lock(); defer { lock.unlock() }
-        run("DELETE FROM captures_fts WHERE rowid=?", [id])
-        guard let c = get(id) else { return }
-        run("""
+    /// Keeps the full-text index in step with a row: delete by rowid, then insert. Call inside a transaction.
+    private func reindex(_ id: Int64) -> Bool {
+        guard run("DELETE FROM captures_fts WHERE rowid=?", [id]), let c = get(id) else { return false }
+        return run("""
             INSERT INTO captures_fts(rowid,title,note,tags,ocr_text,source_app,window_title,file_name)
             VALUES(?,?,?,?,?,?,?,?)
             """, [id, c.title, c.note, c.tags, c.ocrText, c.sourceApp, c.windowTitle, c.fileName])
     }
 
+    /// Changes the fields you pass. The row and its search entry change together or not at all.
+    @discardableResult
     func update(_ id: Int64, title: String? = nil, note: String? = nil, tags: String? = nil,
-                ocrText: String? = nil, favorite: Bool? = nil) {
-        lock.lock(); defer { lock.unlock() }
-        if let title { run("UPDATE captures SET title=? WHERE id=?", [title, id]) }
-        if let note { run("UPDATE captures SET note=? WHERE id=?", [note, id]) }
-        if let tags { run("UPDATE captures SET tags=? WHERE id=?", [tags, id]) }
-        if let ocrText { run("UPDATE captures SET ocr_text=?, ocr_done=1 WHERE id=?", [ocrText, id]) }
-        if let favorite { run("UPDATE captures SET favorite=? WHERE id=?", [favorite, id]) }
-        reindex(id)
+                ocrText: String? = nil, favorite: Bool? = nil) -> Bool {
+        transaction {
+            run("""
+                UPDATE captures SET title=coalesce(?,title), note=coalesce(?,note), tags=coalesce(?,tags),
+                  ocr_text=coalesce(?,ocr_text), ocr_done=CASE WHEN ? THEN 1 ELSE ocr_done END,
+                  favorite=coalesce(?,favorite)
+                WHERE id=? AND deleted=0
+                """, [title, note, tags, ocrText, ocrText != nil, favorite, id])
+                && sqlite3_changes(db) == 1 && reindex(id)
+        }
     }
 
-    func markOCRDone(_ id: Int64) { run("UPDATE captures SET ocr_done=1 WHERE id=?", [id]) }
+    /// ocr_done: 0 waiting, 1 read, 2 couldn't be read (tried again on the next re-scan).
+    @discardableResult
+    func markOCRFailed(_ id: Int64) -> Bool { run("UPDATE captures SET ocr_done=2 WHERE id=?", [id]) }
+    func retryFailedOCR() { run("UPDATE captures SET ocr_done=0 WHERE ocr_done=2 AND deleted=0") }
 
-    func markDeleted(_ id: Int64) {
-        run("UPDATE captures SET deleted=1 WHERE id=?", [id])
-        run("DELETE FROM captures_fts WHERE rowid=?", [id])
+    /// Forgets a capture: its text, notes and titles are cleared and its path is freed, so a restored file can come back.
+    /// The empty row stays to keep the id reserved, so text recognition still running for it can't land on another capture.
+    @discardableResult
+    func markDeleted(_ id: Int64) -> Bool {
+        let ok = transaction {
+            run("""
+                UPDATE captures SET deleted=1, path=?, kind='', created_at=0, width=0, height=0, bytes=0, source_app='',
+                  window_title='', title='', note='', tags='', ocr_text='', ocr_done=1, favorite=0, ai_summary='', embedding=NULL
+                WHERE id=?
+                """, ["deleted:" + UUID().uuidString, id])
+                && run("DELETE FROM captures_fts WHERE rowid=?", [id])
+        }
+        if ok { exec("PRAGMA wal_checkpoint(TRUNCATE);") }   // the old text is in the write-ahead log too
+        return ok
     }
 
     func pendingOCR(limit: Int) -> [Capture] {

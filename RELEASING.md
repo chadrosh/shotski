@@ -28,12 +28,12 @@ People download it, drag it to Applications, and it opens with no warnings.
 
 ## Every release
 
-1. Bump `VERSION` (for example `1.0.1`), add an entry to `VERSIONS.md`, run `scripts/check.sh`, and commit.
-2. Run `scripts/release.sh`. It builds a universal app, notarizes it, builds the DMG, notarizes and staples the DMG,
+1. Bump `VERSION` (for example `1.0.1`), add a dated entry to `VERSIONS.md`, run `scripts/check.sh`, and commit.
+2. Run `scripts/release.sh`. It stops if there are uncommitted changes, runs the tests, builds a universal app (ignoring `.local.env`), notarizes it, builds the DMG, notarizes and staples the DMG,
    and checks it the way Gatekeeper will. Apple usually takes 2 to 10 minutes per notarization.
 3. Tag and publish:
    ```sh
-   git tag v$(cat VERSION) && git push --tags
+   git tag v$(cat VERSION) && git push origin v$(cat VERSION)
    gh release create v$(cat VERSION) dist/Shotski-$(cat VERSION).dmg --title "Shotski $(cat VERSION)" --notes "What changed..."
    ```
 

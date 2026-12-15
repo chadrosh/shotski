@@ -5,7 +5,9 @@ import ServiceManagement
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var status: NSStatusItem!
     private var timer: Timer?
-    private var captureHotkeyOK = false
+    private var captureHotkeyOK = false, libraryHotkeyOK = false
+    private var hotkeysOK: Bool { captureHotkeyOK && libraryHotkeyOK }
+    private var quitting = false
     private var panel: RecentsPanel!
     private let recents = RecentsModel()
     private var debugWindow: NSWindow?
@@ -34,21 +36,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         // If another app held the shortcut, grab it as soon as that app quits.
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main) { [weak self] _ in
-            guard let self, !self.captureHotkeyOK else { return }
-            self.quietHotkeyFailure = true; self.registerHotkeys(); self.quietHotkeyFailure = false
-            if self.captureHotkeyOK { Toast.show("Shotski now has \(Settings.captureShortcut.display)") }
+            guard let self, !self.hotkeysOK else { return }
+            let had = self.captureHotkeyOK
+            self.registerHotkeys(quiet: true)
+            if self.captureHotkeyOK, !had { Toast.show("Shotski now has \(Settings.captureShortcut.display)") }
         }
 
         // Index whatever is already in the save folder, then OCR it in the background.
         DispatchQueue.global(qos: .utility).async {
-            let added = Library.shared.importFolder()
+            let added = Settings.autoImport ? Library.shared.importFolder() : 0
             if added > 0 { NSLog("Shotski imported \(added) existing captures") }
             Library.shared.backfillOCR()
         }
+        Task { await Recorder.recoverLeftovers() }
 
+        #if !SHOTSKI_APP
+        openTestWindows()
+        #endif
+    }
+
+    #if !SHOTSKI_APP
+    private func openTestWindows() {
         if CommandLine.arguments.contains("--library") { LibraryWindowController.show() }
         if let i = CommandLine.arguments.firstIndex(of: "--scrolltest"), CommandLine.arguments.count > i + 4 {
-            let n = CommandLine.arguments[(i + 1)...(i + 4)].compactMap { Double($0) }
+            let n = SelfTest.numbers(CommandLine.arguments, after: i, count: 4)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { ScrollCapture.debugRun(NSRect(x: n[0], y: n[1], width: n[2], height: n[3])) }
         }
         if CommandLine.arguments.contains("--setup-test") {   // debug: the record setup bar
@@ -76,16 +87,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             EditorWindowController.open(image: img, pointScale: 2, sourceApp: "Test", windowTitle: "")
         }
     }
+    #endif
 
-    private var quietHotkeyFailure = false
-
-    func registerHotkeys() {
-        let ok = HotKeys.shared.register(id: 1, Settings.captureShortcut) { CaptureController.shared.start() }
-        NSLog("Shotski capture hotkey \(Settings.captureShortcut.display) registered: \(ok)")
-        captureHotkeyOK = ok
-        HotKeys.shared.register(id: 2, Settings.libraryShortcut) { LibraryWindowController.show() }
-        if !ok && !quietHotkeyFailure {
-            Toast.show("\(Settings.captureShortcut.display) is taken by another app. Quit it or pick a new shortcut from the menu bar.", seconds: 6)
+    func registerHotkeys(quiet: Bool = false) {
+        captureHotkeyOK = HotKeys.shared.register(id: 1, Settings.captureShortcut) { CaptureController.shared.start() }
+        libraryHotkeyOK = HotKeys.shared.register(id: 2, Settings.libraryShortcut) { LibraryWindowController.show() }
+        NSLog("Shotski hotkeys registered: capture \(captureHotkeyOK), library \(libraryHotkeyOK)")
+        if !hotkeysOK && !quiet {
+            let taken = captureHotkeyOK ? Settings.libraryShortcut : Settings.captureShortcut
+            Toast.show("\(taken.display) is taken by another app. Quit it or pick a new shortcut from the menu bar.", seconds: 6)
         }
     }
 
@@ -93,9 +103,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        if !captureHotkeyOK { quietHotkeyFailure = true; registerHotkeys(); quietHotkeyFailure = false }
-        if !captureHotkeyOK {
-            let warn = NSMenuItem(title: "⚠︎ \(Settings.captureShortcut.display) is held by another app", action: nil, keyEquivalent: "")
+        if !hotkeysOK { registerHotkeys(quiet: true) }
+        for (ok, s) in [(captureHotkeyOK, Settings.captureShortcut), (libraryHotkeyOK, Settings.libraryShortcut)] where !ok {
+            let warn = NSMenuItem(title: "⚠︎ \(s.display) is held by another app", action: nil, keyEquivalent: "")
             warn.isEnabled = false; menu.addItem(warn); menu.addItem(.separator())
         }
         if Recorder.shared.isRecording {
@@ -126,7 +136,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         vq.submenu = vqMenu; sub.addItem(vq)
         let gq = NSMenuItem(title: "GIF width", action: nil, keyEquivalent: "")
         let gqMenu = NSMenu()
-        for (w, label) in [(1000.0, "Small: 1000 px wide (Slack, email)"), (1600.0, "Large: 1600 px wide"), (4000.0, "Full size (largest files)")] {
+        for (w, label) in [(1000.0, "Small: 1000 px wide (Slack, email)"), (1600.0, "Large: 1600 px wide"), (4000.0, "Largest: up to 4000 px wide (big files)")] {
             let i = add(gqMenu, label, #selector(pickGIFWidth(_:)))
             i.representedObject = w
             i.state = Settings.gifMaxWidth == CGFloat(w) ? .on : .off
@@ -134,6 +144,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         gq.submenu = gqMenu; sub.addItem(gq)
         let copy = add(sub, "Copy to clipboard after saving", #selector(toggleCopy))
         copy.state = Settings.copyAfterSave ? .on : .off
+        let titles = add(sub, "Save window titles for searching", #selector(toggleTitles))
+        titles.state = Settings.storeWindowTitles ? .on : .off
+        let trash = add(sub, "Ask before moving to Trash", #selector(toggleTrash))
+        trash.state = Settings.confirmTrash ? .on : .off
         let login = add(sub, "Open at login", #selector(toggleLogin))
         login.state = SMAppService.mainApp.status == .enabled ? .on : .off
         sub.addItem(.separator())
@@ -141,6 +155,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         settings.submenu = sub
         menu.addItem(settings)
         menu.addItem(.separator())
+        add(menu, "About Shotski", #selector(about))
         add(menu, "Quit Shotski", #selector(quit), key: "q")
     }
 
@@ -159,7 +174,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func stopRecording() { Recorder.shared.stop() }
     @objc func openLibrary() { LibraryWindowController.show() }
     @objc func openFolder() { NSWorkspace.shared.open(Settings.saveFolder) }
-    @objc func quit() { NSApp.terminate(nil) }
+    /// On the next pass of the run loop: quitting from inside a main-queue block would stop a recording from finishing its save.
+    @objc func quit() { NSApp.perform(#selector(NSApplication.terminate(_:)), with: nil, afterDelay: 0) }
+    @objc func about() { NSApp.activate(ignoringOtherApps: true); NSApp.orderFrontStandardAboutPanel(nil) }
+
+    /// Quitting (or logging out) never throws away edits or a recording: it asks about the first and finishes the second.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard EditorWindowController.closeAll() else { return .terminateCancel }
+        guard Recorder.shared.isBusy else { return .terminateNow }
+        quitting = true
+        Recorder.shared.stop(because: "Saving your recording, then quitting…")
+        return .terminateLater      // recordingChanged() replies once it's saved
+    }
     @objc func pickVideoQuality(_ i: NSMenuItem) {
         if let r = i.representedObject as? String, let q = VideoQuality(rawValue: r) { Settings.videoQuality = q }
     }
@@ -167,6 +193,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let w = i.representedObject as? Double { Settings.gifMaxWidth = CGFloat(w) }
     }
     @objc func toggleCopy() { Settings.copyAfterSave.toggle() }
+    @objc func toggleTitles() { Settings.storeWindowTitles.toggle() }
+    @objc func toggleTrash() { Settings.confirmTrash.toggle() }
 
     @objc func toggleLogin() {
         do {
@@ -178,25 +206,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func rescan() {
         DispatchQueue.global(qos: .utility).async {
             let n = Library.shared.importFolder()
+            DB.shared.retryFailedOCR()
             Library.shared.backfillOCR()
             Toast.show(n == 0 ? "Library is up to date" : "Added \(n) captures")
         }
     }
 
     @objc func changeCaptureShortcut() {
-        ShortcutRecorder.ask(title: "Capture shortcut", current: Settings.captureShortcut) { s in
-            guard let s else { return }
-            Settings.captureShortcut = s
-            self.registerHotkeys()
-            Toast.show("Capture shortcut is now \(s.display)")
-        }
+        change("Capture shortcut", get: { Settings.captureShortcut }, set: { Settings.captureShortcut = $0 },
+               other: Settings.libraryShortcut, works: { self.captureHotkeyOK })
     }
     @objc func changeLibraryShortcut() {
-        ShortcutRecorder.ask(title: "Library shortcut", current: Settings.libraryShortcut) { s in
+        change("Library shortcut", get: { Settings.libraryShortcut }, set: { Settings.libraryShortcut = $0 },
+               other: Settings.captureShortcut, works: { self.libraryHotkeyOK })
+    }
+
+    /// Tries the new shortcut, and puts the old one back if macOS won't give it to us.
+    private func change(_ name: String, get: @escaping () -> Shortcut, set: @escaping (Shortcut) -> Void, other: Shortcut, works: @escaping () -> Bool) {
+        ShortcutRecorder.ask(title: name, current: get()) { s in
             guard let s else { return }
-            Settings.libraryShortcut = s
-            self.registerHotkeys()
-            Toast.show("Library shortcut is now \(s.display)")
+            guard s != other else { Toast.show("Shotski already uses \(s.display) for something else", seconds: 4); return }
+            let old = get()
+            set(s)
+            self.registerHotkeys(quiet: true)
+            if works() { Toast.show("\(name) is now \(s.display)"); return }
+            set(old)
+            self.registerHotkeys(quiet: true)
+            Toast.show("\(s.display) is taken by another app, so it's still \(old.display)", seconds: 4)
         }
     }
 
@@ -206,10 +242,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         p.directoryURL = Settings.saveFolder
         p.prompt = "Save captures here"
         NSApp.activate(ignoringOtherApps: true)
-        if p.runModal() == .OK, let u = p.url {
-            Settings.saveFolder = u
-            rescan()
+        guard p.runModal() == .OK, let u = p.url, u.standardizedFileURL != Settings.saveFolder.standardizedFileURL else { return }
+        // Picking a place to save isn't the same as asking to have everything there read, so ask.
+        let n = Library.media(in: u).count
+        var index = true
+        if n > 0 {
+            let a = NSAlert()
+            a.messageText = "Add the \(n) pictures and videos already in “\(u.lastPathComponent)” to your library?"
+            a.informativeText = "Shotski would list them and read the words in the pictures, on this Mac. The files stay where they are. New captures are always added."
+            a.addButton(withTitle: "Only New Captures")
+            a.addButton(withTitle: "Add Them")
+            index = a.runModal() == .alertSecondButtonReturn
         }
+        Settings.saveFolder = u
+        Settings.autoImport = index
+        if index { rescan() } else { Toast.show("New captures go to “\(u.lastPathComponent)”") }
     }
 
     // MARK: menu-bar clicks
@@ -233,8 +280,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // MARK: recording state in the menu bar
 
     private func updateIcon() {
-        let rec = Recorder.shared.isRecording
-        let img = NSImage(systemSymbolName: rec ? "stop.circle.fill" : "camera.viewfinder", accessibilityDescription: "Shotski")
+        let rec = Recorder.shared.isRecording, saving = Recorder.shared.phase == .saving
+        let img = NSImage(systemSymbolName: rec ? "stop.circle.fill" : saving ? "hourglass" : "camera.viewfinder",
+                          accessibilityDescription: rec ? "Shotski: stop recording" : saving ? "Shotski: saving the recording" : "Shotski")
         img?.isTemplate = !rec
         status.button?.image = img
         status.button?.contentTintColor = rec ? .systemRed : nil
@@ -243,6 +291,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func recordingChanged() {
+        if quitting {
+            if Recorder.shared.isRecording { Recorder.shared.stop() }       // it was still starting when Quit was chosen
+            if !Recorder.shared.isBusy { NSApp.reply(toApplicationShouldTerminate: true) }
+        }
         timer?.invalidate(); timer = nil
         if Recorder.shared.isRecording {
             // Click the red icon to stop (handled in statusClicked).
@@ -253,14 +305,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 }
 
-if let i = CommandLine.arguments.firstIndex(of: "--selftest") {
-    SelfTest.run(input: CommandLine.arguments[i + 1], output: CommandLine.arguments[i + 2]); exit(0)
-}
-if let i = CommandLine.arguments.firstIndex(of: "--text-styles") {
-    SelfTest.textStyles(input: CommandLine.arguments[i + 1], output: CommandLine.arguments[i + 2]); exit(0)
-}
 let app = NSApplication.shared
-if SelfTest.runAsync(CommandLine.arguments) { app.setActivationPolicy(.prohibited); app.run() }
+#if !SHOTSKI_APP
+if SelfTest.run(CommandLine.arguments) { app.setActivationPolicy(.prohibited); app.run() }
+#endif
 let delegate = AppDelegate()
 app.delegate = delegate
 app.run()

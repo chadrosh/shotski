@@ -43,6 +43,11 @@ final class CaptureController {
     func start(mode: CaptureMode = .screenshot) {
         if Recorder.shared.isRecording { Recorder.shared.stop(); return }
         if isActive { cancel(); return }
+        if let s = ScrollCapture.current {
+            guard !s.isRunning else { Toast.show("Finish the scrolling capture first: press Done or Cancel"); return }
+            s.dismiss()
+        }
+        RecordSetup.current?.dismiss()
         guard CGPreflightScreenCaptureAccess() else {
             CGRequestScreenCaptureAccess()
             Toast.show("Allow Shotski in System Settings → Privacy & Security → Screen Recording, then reopen it.", seconds: 5)
@@ -52,7 +57,7 @@ final class CaptureController {
         let front = NSWorkspace.shared.frontmostApplication
         sourceApp = front?.localizedName ?? ""
         windows = CaptureController.listWindows()
-        sourceTitle = windows.first(where: { $0.owner == sourceApp })?.title ?? ""
+        sourceTitle = Settings.storeWindowTitles ? windows.first(where: { $0.owner == sourceApp })?.title ?? "" : ""
 
         for screen in NSScreen.screens {
             let w = OverlayWindow(screen: screen, controller: self)
@@ -103,8 +108,10 @@ final class CaptureController {
         let mode = self.mode
         cancel()
         var app = sourceApp, title = sourceTitle
-        if let window { app = window.owner; title = window.title }
-        let target = rect ?? window?.frame ?? .zero
+        if let window { app = window.owner; title = Settings.storeWindowTitles ? window.title : "" }
+        var target = rect ?? window?.frame ?? .zero
+        // Areas are grabbed from one display, so keep only the part that's on it. (A clicked window is grabbed whole.)
+        if rect != nil || mode == .scroll, let s = Grabber.screen(for: target) { target = target.intersection(s.frame) }
         guard target.width >= 4, target.height >= 4 else { return }
 
         // Give the overlays a moment to leave the screen before grabbing pixels.
@@ -113,14 +120,13 @@ final class CaptureController {
                 do {
                     switch mode {
                     case .screenshot:
-                        let img: CGImage
-                        if let window, rect == nil { img = try await Grabber.window(window) }
-                        else { img = try await Grabber.area(target) }
-                        let scale = CGFloat(img.width) / target.width
+                        let (img, scale) = if let window, rect == nil { try await Grabber.window(window) }
+                                           else { try await Grabber.area(target) }
                         EditorWindowController.open(image: img, pointScale: scale, sourceApp: app, windowTitle: title)
                     case .video, .gif:
                         // Don't start yet: show the area with a Start button and the sound choices.
-                        RecordSetup.show(rect: target, gif: mode == .gif, sourceApp: app, windowTitle: title)
+                        guard !Recorder.shared.isBusy else { Toast.show("The last recording is still being saved. Try again in a moment.", seconds: 3); return }
+                        RecordSetup.show(rect: target, windowID: rect == nil ? window?.id : nil, gif: mode == .gif, sourceApp: app, windowTitle: title)
                     case .scroll:
                         ScrollCapture.show(rect: target, sourceApp: app, windowTitle: title)
                     }
@@ -156,6 +162,7 @@ enum Grabber {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         guard let display = display(for: screen, in: content) else { throw Err.noDisplay }
         let clipped = rect.intersection(screen.frame)
+        guard !clipped.isNull, clipped.width >= 2, clipped.height >= 2 else { throw Err.noDisplay }    // that display was unplugged
         // Display-local, top-left origin.
         let local = CGRect(x: clipped.minX - screen.frame.minX,
                            y: screen.frame.maxY - clipped.maxY,
@@ -165,7 +172,16 @@ enum Grabber {
         return (filter, local, screen.backingScaleFactor, display)
     }
 
-    static func area(_ rect: NSRect) async throws -> CGImage {
+    /// Filter for one window on its own (nothing behind or in front of it), and its pixels per point.
+    static func windowFilter(_ id: CGWindowID) async throws -> (SCContentFilter, CGFloat) {
+        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        guard let w = content.windows.first(where: { $0.windowID == id }) else { throw Err.noWindow }
+        let filter = SCContentFilter(desktopIndependentWindow: w)
+        return (filter, max(CGFloat(filter.pointPixelScale), 1))
+    }
+
+    /// The image and its pixels per point.
+    static func area(_ rect: NSRect) async throws -> (CGImage, CGFloat) {
         let (filter, local, scale, _) = try await setup(for: rect)
         let cfg = SCStreamConfiguration()
         cfg.sourceRect = local
@@ -173,21 +189,19 @@ enum Grabber {
         cfg.height = Int((local.height * scale).rounded())
         cfg.showsCursor = false
         cfg.captureResolution = .best
-        return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: cfg)
+        return (try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: cfg), scale)
     }
 
-    static func window(_ w: OnScreenWindow) async throws -> CGImage {
-        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-        guard let scw = content.windows.first(where: { $0.windowID == w.id }) else { throw Err.noWindow }
-        let scale = screen(for: w.frame)?.backingScaleFactor ?? 2
-        let filter = SCContentFilter(desktopIndependentWindow: scw)
+    static func window(_ w: OnScreenWindow) async throws -> (CGImage, CGFloat) {
+        let (filter, scale) = try await windowFilter(w.id)
         let cfg = SCStreamConfiguration()
-        cfg.width = Int(scw.frame.width * scale)
-        cfg.height = Int(scw.frame.height * scale)
+        cfg.width = Int((filter.contentRect.width * scale).rounded())
+        cfg.height = Int((filter.contentRect.height * scale).rounded())
+        guard cfg.width > 0, cfg.height > 0 else { throw Err.noWindow }
         cfg.showsCursor = false
         cfg.ignoreShadowsSingleWindow = true
         cfg.captureResolution = .best
-        return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: cfg)
+        return (try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: cfg), scale)
     }
 }
 
@@ -242,9 +256,16 @@ final class OverlayView: NSView {
     private func global(_ e: NSEvent) -> NSPoint { NSEvent.mouseLocation }
     private func toLocal(_ r: NSRect) -> NSRect { r.offsetBy(dx: -screenFrame.minX, dy: -screenFrame.minY) }
 
+    /// The dragged area, kept to the display the drag began on: what you see outlined is what you get.
     var selection: NSRect? {
         guard let a = dragStart, let b = dragNow else { return nil }
-        return NSRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(a.x - b.x), height: abs(a.y - b.y))
+        return OverlayView.selection(from: a, to: b, screens: NSScreen.screens.map(\.frame))
+    }
+    static func selection(from a: NSPoint, to b: NSPoint, screens: [NSRect]) -> NSRect {
+        let r = NSRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(a.x - b.x), height: abs(a.y - b.y))
+        guard let s = screens.first(where: { NSMouseInRect(a, $0, false) || $0.contains(a) }) else { return r }
+        let c = r.intersection(s)
+        return c.isNull ? NSRect(origin: a, size: .zero) : c
     }
 
     override func mouseMoved(with event: NSEvent) {
@@ -266,7 +287,7 @@ final class OverlayView: NSView {
         dragNow = global(event)
         if let s = selection, s.width > 4, s.height > 4 {
             controller?.finish(rect: s.integral, window: nil)
-        } else if let w = hovered {
+        } else if let w = controller?.window(at: global(event)) {
             controller?.finish(rect: nil, window: w)   // click = capture that window
         } else {
             dragStart = nil; dragNow = nil; redrawAll()
@@ -282,7 +303,10 @@ final class OverlayView: NSView {
         case 1: controller?.setMode(.screenshot)                   // S
         case 37: controller?.setMode(.scroll)                      // L (long page)
         case 36, 76:                                               // Return: capture the whole screen
-            controller?.finish(rect: screenFrame, window: nil)
+            // The keys go to one overlay, but the pointer may have moved to another display since.
+            let mouse = NSEvent.mouseLocation
+            let here = NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) }
+            controller?.finish(rect: here?.frame ?? screenFrame, window: nil)
         default: super.keyDown(with: event)
         }
     }

@@ -4,9 +4,11 @@ import AppKit
 enum Toast {
     private static var window: NSWindow?
     private static var hideWork: DispatchWorkItem?
+    static var enabled = true       // off in self-tests
 
     static func show(_ text: String, detail: String? = nil, seconds: Double = 1.6) {
         DispatchQueue.main.async {
+            guard enabled, let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main else { return }
             window?.orderOut(nil)
             let label = NSTextField(labelWithString: text)
             label.font = .systemFont(ofSize: 14, weight: .semibold)
@@ -24,7 +26,6 @@ enum Toast {
             }
             stack.edgeInsets = NSEdgeInsets(top: 10, left: 16, bottom: 10, right: 16)
             let size = stack.fittingSize
-            let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main!
             let frame = NSRect(x: screen.frame.midX - size.width / 2, y: screen.visibleFrame.minY + 60,
                                width: min(size.width, 560), height: size.height)
             let w = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -52,18 +53,19 @@ enum Toast {
 final class PinWindow: NSPanel {
     static var pins: [PinWindow] = []
     let image: CGImage
+    private let pxScale: CGFloat
 
     static func show(_ img: CGImage, pxScale: CGFloat) {
         let size = NSSize(width: CGFloat(img.width) / pxScale, height: CGFloat(img.height) / pxScale)
         let mouse = NSEvent.mouseLocation
-        let p = PinWindow(image: img, frame: NSRect(x: mouse.x - size.width / 2, y: mouse.y - size.height / 2, width: size.width, height: size.height))
+        let p = PinWindow(image: img, pxScale: pxScale, frame: NSRect(x: mouse.x - size.width / 2, y: mouse.y - size.height / 2, width: size.width, height: size.height))
         pins.append(p)
         p.orderFrontRegardless()
         p.makeKey()
     }
 
-    init(image: CGImage, frame: NSRect) {
-        self.image = image
+    init(image: CGImage, pxScale: CGFloat, frame: NSRect) {
+        self.image = image; self.pxScale = pxScale
         super.init(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel, .resizable], backing: .buffered, defer: false)
         level = .floating
         isMovableByWindowBackground = true
@@ -84,7 +86,7 @@ final class PinWindow: NSPanel {
     override var canBecomeKey: Bool { true }
     override func keyDown(with event: NSEvent) {
         if event.keyCode == 53 { closePin() } else if event.modifierFlags.contains(.command), event.charactersIgnoringModifiers == "c" {
-            Library.copyImage(image); Toast.show("Copied")
+            Toast.show(Library.copyImage(image, pxScale: pxScale) ? "Copied" : "Couldn't copy")
         } else { super.keyDown(with: event) }
     }
     override func mouseDown(with event: NSEvent) {
@@ -102,13 +104,14 @@ final class PinWindow: NSPanel {
 }
 
 /// Window that waits for a key combo and hands it back.
-final class ShortcutRecorder: NSWindowController {
+final class ShortcutRecorder: NSWindowController, NSWindowDelegate {
     private var monitor: Any?
     private var done: ((Shortcut?) -> Void)?
 
     static var current: ShortcutRecorder?
 
     static func ask(title: String, current s: Shortcut, done: @escaping (Shortcut?) -> Void) {
+        current?.finish(nil)
         let r = ShortcutRecorder(title: title, current: s)
         r.done = done
         current = r
@@ -122,12 +125,14 @@ final class ShortcutRecorder: NSWindowController {
         let w = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 380, height: 130), styleMask: [.titled, .closable], backing: .buffered, defer: false)
         w.title = title
         super.init(window: w)
+        w.delegate = self
         let label = NSTextField(wrappingLabelWithString: "Press the new shortcut (use ⌘, ⌥, ⌃ or ⇧ with a key).\nNow: \(s.display)     Esc to cancel")
         label.alignment = .center
         label.frame = NSRect(x: 20, y: 30, width: 340, height: 70)
         w.contentView?.addSubview(label)
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
-            guard let self else { return e }
+            // Only keys meant for this window: the library and editor may be open too.
+            guard let self, e.window === self.window else { return e }
             if e.keyCode == 53 { self.finish(nil); return nil }
             let mods = Shortcut.carbonMods(e.modifierFlags)
             guard mods != 0 else { NSSound.beep(); return nil }
@@ -137,11 +142,15 @@ final class ShortcutRecorder: NSWindowController {
     }
     required init?(coder: NSCoder) { fatalError() }
 
+    func windowWillClose(_ notification: Notification) { finish(nil) }      // the red button
+
     private func finish(_ s: Shortcut?) {
+        guard let callback = done else { return }
+        done = nil
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
+        if ShortcutRecorder.current === self { ShortcutRecorder.current = nil }
         close()
-        done?(s); done = nil
-        ShortcutRecorder.current = nil
+        callback(s)
     }
 }

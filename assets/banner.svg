@@ -15,5 +15,5 @@
   <circle cx="210" cy="160" r="30" fill="#FF525C"/>
   <text x="370" y="168" font-family="-apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif" font-size="96" font-weight="700" fill="#fff">Shotski</text>
   <text x="372" y="218" font-family="-apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif" font-size="30" fill="#fff" fill-opacity="0.9">Free screenshots and recordings for your Mac, with a library</text>
-  <text x="372" y="258" font-family="-apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif" font-size="30" fill="#fff" fill-opacity="0.9">you can search by the words in every capture.</text>
+  <text x="372" y="258" font-family="-apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif" font-size="30" fill="#fff" fill-opacity="0.9">that can search the words in your screenshots.</text>
 </svg>

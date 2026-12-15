@@ -19,13 +19,28 @@ NOTARY_PROFILE=${NOTARY_PROFILE:-shotski-notary}
 VERSION=$(cat VERSION)
 APP=build/Shotski.app
 DMG=dist/Shotski-$VERSION.dmg
+STAGE=$(mktemp -d); trap 'rm -rf "$STAGE" dist/Shotski-notarize.zip' EXIT
 
-security find-identity -v -p codesigning | grep -q "$DEVELOPER_ID" || { echo "Can't find \"$DEVELOPER_ID\" in your keychain."; exit 1; }
+fail() { echo "✗ $1"; exit 1; }
+# is "what" "expected" "actual"
+is() { [[ "$2" == "$3" ]] || fail "$1 is \"$3\", expected \"$2\""; }
+signer() { codesign -dvv "$1" 2>&1 | sed -n 's/^Authority=//p' | head -1; }
+
+[[ "$DEVELOPER_ID" == "Developer ID Application: "* ]] || fail "DEVELOPER_ID must start with \"Developer ID Application: \""
+security find-identity -v -p codesigning | grep -qF "\"$DEVELOPER_ID\"" || fail "Can't find \"$DEVELOPER_ID\" in your keychain."
+[[ -z "$(git status --porcelain)" ]] || fail "There are uncommitted changes. Commit them first, so the release matches the source."
+
+echo "== Test"
+scripts/check.sh
 
 echo "== Build (universal, Developer ID)"
-UNIVERSAL=1 TIMESTAMP=1 SIGN_IDENTITY="$DEVELOPER_ID" BUNDLE_ID="$BUNDLE_ID" ./build.sh --no-install
+SHOTSKI_RELEASE=1 UNIVERSAL=1 TIMESTAMP=1 SIGN_IDENTITY="$DEVELOPER_ID" BUNDLE_ID="$BUNDLE_ID" ./build.sh --no-install
 codesign --verify --strict --verbose=2 "$APP"
-lipo -archs "$APP/Contents/MacOS/Shotski"
+plist() { /usr/libexec/PlistBuddy -c "Print :$1" "$APP/Contents/Info.plist"; }
+is "Bundle ID" "$BUNDLE_ID" "$(plist CFBundleIdentifier)"
+is "Version" "$VERSION" "$(plist CFBundleShortVersionString)"
+is "App signer" "$DEVELOPER_ID" "$(signer "$APP")"
+lipo "$APP/Contents/MacOS/Shotski" -verify_arch arm64 x86_64 || fail "The app isn't universal"
 
 echo "== Notarize the app"
 mkdir -p dist
@@ -35,12 +50,10 @@ xcrun stapler staple "$APP"
 rm dist/Shotski-notarize.zip
 
 echo "== Make the DMG"
-STAGE=$(mktemp -d)
 cp -R "$APP" "$STAGE/"
 ln -s /Applications "$STAGE/Applications"
 rm -f "$DMG"
 hdiutil create -volname "Shotski $VERSION" -srcfolder "$STAGE" -ov -format UDZO "$DMG"
-rm -rf "$STAGE"
 codesign --timestamp -s "$DEVELOPER_ID" "$DMG"
 
 echo "== Notarize the DMG"
@@ -48,6 +61,9 @@ xcrun notarytool submit "$DMG" --keychain-profile "$NOTARY_PROFILE" --wait
 xcrun stapler staple "$DMG"
 
 echo "== Check it like a downloader's Mac would"
+is "DMG signer" "$DEVELOPER_ID" "$(signer "$DMG")"
+xcrun stapler validate "$APP"
+xcrun stapler validate "$DMG"
 spctl -a -t open --context context:primary-signature -v "$DMG"
 spctl -a -t exec -v "$APP"
 

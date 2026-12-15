@@ -1,12 +1,13 @@
 # Versions
 
-## 1.0.0 (2026-12-10)
+## 1.0.0 (not released yet)
 
 First public version.
 
 **Capture**
 - Area, window and full-screen capture on every display (⌥⌘Z)
-- Video and GIF with a Start button, microphone and computer sound
+- Video with microphone and computer sound, and silent GIFs
+- Recordings survive a crash: what was recorded is saved the next time Shotski opens
 - Scrolling full-page capture with sticky header and fixed side-column handling
 
 **Editor**

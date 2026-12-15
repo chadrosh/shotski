@@ -14,6 +14,8 @@ final class LibraryModel {
     var total: Int64 = 0
     private var pending: DispatchWorkItem?
     private var observer: Any?
+    private let searchQueue = DispatchQueue(label: "shotski.search", qos: .userInitiated)
+    private var request = 0
 
     init() {
         reload()
@@ -31,10 +33,19 @@ final class LibraryModel {
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: w)
     }
 
+    /// Searches off the main thread. Only the newest request's answer is shown.
     func reload() {
-        items = DB.shared.search(query, filter: filter)
-        total = DB.shared.count()
-        if let s = selection, !items.contains(where: { $0.id == s }) { selection = items.first?.id }
+        request += 1
+        let mine = request, text = query, kind = filter
+        searchQueue.async { [weak self] in
+            let found = DB.shared.search(text, filter: kind), total = DB.shared.count()
+            DispatchQueue.main.async {
+                guard let self, self.request == mine else { return }
+                self.items = found; self.total = total
+                // Don't jump to another capture: the next click on the trash button would hit the wrong one.
+                if let s = self.selection, !found.contains(where: { $0.id == s }) { self.selection = nil }
+            }
+        }
     }
 
     func refresh(_ id: Int64) {
@@ -43,12 +54,47 @@ final class LibraryModel {
     }
 
     func trash(_ c: Capture) {
+        let there = c.exists
+        guard confirmTrash(c, there: there) else { return }
+        guard there else { forget(c, "Removed from the library"); return }
         NSWorkspace.shared.recycle([c.url]) { _, err in
             DispatchQueue.main.async {
-                if err == nil || !c.exists { DB.shared.markDeleted(c.id); self.reload(); Toast.show("Moved to Trash") }
-                else { Toast.show("Couldn't move to Trash") }
+                if err == nil || !c.exists { self.forget(c, "Moved to Trash") } else { Toast.show("Couldn't move to Trash") }
             }
         }
+    }
+
+    private func forget(_ c: Capture, _ message: String) {
+        let ok = DB.shared.markDeleted(c.id)
+        Thumbs.shared.clear()
+        reload()
+        Toast.show(ok ? message : "\(message), but its library entry couldn't be removed", seconds: ok ? 1.6 : 5)
+    }
+
+    private func confirmTrash(_ c: Capture, there: Bool) -> Bool {
+        guard Settings.confirmTrash || !there else { return true }
+        let a = NSAlert()
+        if there {
+            a.messageText = "Move “\(c.fileName)” to the Trash?"
+            a.informativeText = "This moves the file itself, in \(c.url.deletingLastPathComponent().path). Its title, tags and notes are erased."
+            a.showsSuppressionButton = true
+        } else {
+            a.messageText = "Remove “\(c.fileName)” from the library?"
+            a.informativeText = "The file isn't at \(c.path). If it's on a disk that isn't connected, cancel: removing it erases its title, tags and notes."
+        }
+        a.addButton(withTitle: there ? "Move to Trash" : "Remove")
+        a.addButton(withTitle: "Cancel")
+        guard a.runModal() == .alertFirstButtonReturn else { return false }
+        if there, a.suppressionButton?.state == .on { Settings.confirmTrash = false }
+        return true
+    }
+}
+
+extension Capture {
+    /// What VoiceOver says for a tile.
+    var spokenName: String {
+        let what = kind == "png" ? "Screenshot" : kind == "gif" ? "GIF" : "Video"
+        return title.isEmpty ? "\(what), \(createdAt.formatted(date: .abbreviated, time: .shortened))" : "\(what), \(title)"
     }
 }
 
@@ -57,16 +103,17 @@ final class LibraryModel {
 final class Thumbs {
     static let shared = Thumbs()
     private let cache = NSCache<NSString, NSImage>()
-    init() { cache.countLimit = 1500 }
+    init() { cache.countLimit = 1500; cache.totalCostLimit = 200 * 1024 * 1024 }
+    func clear() { cache.removeAllObjects() }
 
     func image(for c: Capture, size: CGFloat, _ done: @escaping (NSImage?) -> Void) {
-        let key = "\(c.path)#\(Int(size))" as NSString
+        let key = "\(c.id)#\(c.bytes)#\(c.path)#\(Int(size))" as NSString       // bytes: the file may be edited in place
         if let i = cache.object(forKey: key) { done(i); return }
         let req = QLThumbnailGenerator.Request(fileAt: c.url, size: CGSize(width: size, height: size),
                                                scale: NSScreen.main?.backingScaleFactor ?? 2, representationTypes: .thumbnail)
         QLThumbnailGenerator.shared.generateBestRepresentation(for: req) { rep, _ in
             let img = rep?.nsImage
-            if let img { self.cache.setObject(img, forKey: key) }
+            if let rep { self.cache.setObject(rep.nsImage, forKey: key, cost: rep.cgImage.bytesPerRow * rep.cgImage.height) }
             DispatchQueue.main.async { done(img) }
         }
     }
@@ -84,8 +131,10 @@ struct Thumb: View {
                 Rectangle().fill(.quaternary)
             }
         }
-        .task(id: capture.path) {
-            Thumbs.shared.image(for: capture, size: size) { image = $0 }
+        .task(id: "\(capture.id)#\(capture.bytes)") {
+            let wanted = capture.id
+            image = nil
+            Thumbs.shared.image(for: capture, size: size) { if wanted == capture.id { image = $0 } }
         }
     }
 }
@@ -111,6 +160,12 @@ struct LibraryView: View {
                             ForEach(model.items) { c in
                                 Cell(capture: c, selected: model.selection == c.id)
                                     .onTapGesture(count: 2) { NSWorkspace.shared.open(c.url) }
+                                    .accessibilityElement(children: .ignore)
+                                    .accessibilityLabel(c.spokenName)
+                                    .accessibilityAddTraits(model.selection == c.id ? [.isButton, .isSelected] : .isButton)
+                                    .accessibilityAction { model.selection = c.id }
+                                    .focusable()
+                                    .onKeyPress(.return) { model.selection = c.id; return .handled }
                                     .simultaneousGesture(TapGesture().onEnded { model.selection = c.id })
                                     .onDrag { NSItemProvider(contentsOf: c.url) ?? NSItemProvider() }
                                     .contextMenu { menu(c) }
@@ -139,12 +194,13 @@ struct LibraryView: View {
                     .textFieldStyle(.plain)
                 if !model.query.isEmpty {
                     Button { model.query = "" } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.plain).foregroundStyle(.secondary)
+                        .accessibilityLabel("Clear search")
                 }
             }
             .padding(7)
             .background(RoundedRectangle(cornerRadius: 8).fill(.quaternary.opacity(0.6)))
             HStack {
-                Picker("", selection: $model.filter) {
+                Picker("Show", selection: $model.filter) {
                     ForEach(DB.Filter.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                 }
                 .pickerStyle(.segmented)
@@ -159,7 +215,7 @@ struct LibraryView: View {
 
     @ViewBuilder func menu(_ c: Capture) -> some View {
         if c.kind == "png" { Button("Edit") { EditorWindowController.open(file: c.url, sourceApp: c.sourceApp) } }
-        Button("Copy") { Library.copyFile(c.url); Toast.show("Copied") }
+        Button("Copy") { Library.copyFileWithToast(c.url) }
         Button("Open") { NSWorkspace.shared.open(c.url) }
         Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([c.url]) }
         Button(c.favorite ? "Unfavorite" : "Favorite") { DB.shared.update(c.id, favorite: !c.favorite); model.refresh(c.id) }
@@ -169,9 +225,7 @@ struct LibraryView: View {
     }
 
     func pin(_ c: Capture) {
-        guard let src = CGImageSourceCreateWithURL(c.url as CFURL, nil),
-              let img = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return }
-        PinWindow.show(img, pxScale: NSScreen.main?.backingScaleFactor ?? 2)
+        if let f = Library.load(c.url) { PinWindow.show(f.image, pxScale: f.pxScale) }
     }
 }
 
@@ -229,24 +283,26 @@ struct DetailView: View {
                     if capture.kind == "png" {
                         Button { EditorWindowController.open(file: capture.url, sourceApp: capture.sourceApp) } label: { Label("Edit", systemImage: "pencil") }
                     }
-                    Button { Library.copyFile(capture.url); Toast.show("Copied") } label: { Label("Copy", systemImage: "doc.on.doc") }
+                    Button { Library.copyFileWithToast(capture.url) } label: { Label("Copy", systemImage: "doc.on.doc") }
                     Button { NSWorkspace.shared.activateFileViewerSelecting([capture.url]) } label: { Label("Finder", systemImage: "folder") }
                     Button { DB.shared.update(capture.id, favorite: !capture.favorite); model.refresh(capture.id) } label: {
                         Image(systemName: capture.favorite ? "star.fill" : "star")
                     }
+                    .accessibilityLabel(capture.favorite ? "Remove from favorites" : "Add to favorites")
                     Spacer()
                     Button(role: .destructive) { model.trash(capture) } label: { Image(systemName: "trash") }
+                        .help("Move to Trash").accessibilityLabel("Move to Trash")
                 }
 
-                field("Title", $title) { DB.shared.update(capture.id, title: title); model.refresh(capture.id) }
-                field("Tags (comma separated)", $tags) { DB.shared.update(capture.id, tags: tags); model.refresh(capture.id) }
+                field("Title", $title) { if title != capture.title { store(DB.shared.update(capture.id, title: title)) } }
+                field("Tags (comma separated)", $tags) { if tags != capture.tags { store(DB.shared.update(capture.id, tags: tags)) } }
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Note").font(.caption).foregroundStyle(.secondary)
                     TextEditor(text: $note)
                         .font(.body).frame(minHeight: 60)
                         .scrollContentBackground(.hidden)
                         .padding(4).background(RoundedRectangle(cornerRadius: 6).fill(.quaternary.opacity(0.5)))
-                        .onChange(of: note) { _, v in DB.shared.update(capture.id, note: v) }
+                        .onChange(of: note) { _, v in if v != capture.note { store(DB.shared.update(capture.id, note: v)) } }
                 }
 
                 Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 4) {
@@ -264,9 +320,7 @@ struct DetailView: View {
                             Text("Text in image").font(.caption).foregroundStyle(.secondary)
                             Spacer()
                             Button("Copy text") {
-                                NSPasteboard.general.clearContents()
-                                NSPasteboard.general.setString(capture.ocrText, forType: .string)
-                                Toast.show("Text copied")
+                                Toast.show(Library.copyText(capture.ocrText) ? "Text copied" : "Couldn't copy")
                             }.controlSize(.small)
                         }
                         Text(capture.ocrText).font(.caption).textSelection(.enabled)
@@ -278,6 +332,10 @@ struct DetailView: View {
             .padding(14)
         }
         .onAppear { title = capture.title; tags = capture.tags; note = capture.note }
+    }
+
+    private func store(_ saved: Bool) {
+        if saved { model.refresh(capture.id) } else { Toast.show("Couldn't save that to the library. Is the disk full?", seconds: 4) }
     }
 
     @ViewBuilder var preview: some View {
@@ -330,7 +388,7 @@ final class LibraryWindowController: NSWindowController, NSWindowDelegate {
     static func show() {
         if shared == nil { shared = LibraryWindowController() }
         DispatchQueue.global(qos: .utility).async {   // pick up files saved by anything else
-            if Library.shared.importFolder() > 0 { Library.shared.backfillOCR() }
+            if Settings.autoImport { Library.shared.importFolder(); Library.shared.backfillOCR() }
         }
         shared?.model.reload()
         shared?.showWindow(nil)

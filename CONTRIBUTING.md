@@ -7,7 +7,7 @@ Thanks for wanting to make Shotski better. This covers how to build it, where th
 1. Fork the repo.
 2. Create a branch (`feat/short-name` or `fix/short-name`).
 3. Make your change.
-4. Run `scripts/check.sh` (it builds the app and renders the demo with the real editor).
+4. Run `scripts/check.sh` (it builds the app, runs the automated tests and renders the demo with the real editor).
 5. Open a PR with a sentence on what changed and how you tested it. Screenshots or a short GIF help a lot.
 
 ## Building
@@ -15,7 +15,7 @@ Thanks for wanting to make Shotski better. This covers how to build it, where th
 You need macOS 15 and Swift 6 (Xcode, or just the Command Line Tools: `xcode-select --install`).
 
 ```sh
-./build.sh                 # build, sign, install ~/Applications/Shotski.app
+./build.sh                 # build, sign, install ~/Applications/Shotski.app (quit Shotski first)
 ./build.sh --no-install    # build and sign only
 UNIVERSAL=1 ./build.sh     # Apple silicon + Intel in one app
 ```
@@ -29,19 +29,26 @@ Run `scripts/make-signing-identity.sh` once and add the line it prints to `.loca
 |---|---|
 | `Capture.swift` | Selection overlay, window picking, ScreenCaptureKit grabs |
 | `Editor.swift` | Markup editor, renderer, text styles |
-| `Recorder.swift`, `RecordSetup.swift` | Video and GIF recording, mic and system audio |
+| `Recorder.swift`, `RecordSetup.swift` | Screen recording, mic and system audio, recovery after a crash |
+| `MovieWriter.swift`, `MovieExport.swift` | Writing the video file, mixing sound, making GIFs |
 | `ScrollCapture.swift` | Scrolling capture and the frame stitcher |
 | `DB.swift`, `Library.swift`, `LibraryWindow.swift` | SQLite + FTS5 library, OCR, search window |
 | `Recents.swift`, `main.swift`, `Settings.swift` | Menu-bar dropdown, app delegate, preferences |
+| `Regressions.swift` | The automated tests |
 | `SelfTest.swift`, `Demo.swift` | Command-line test hooks and the README demo |
 
 ## Test hooks
 
-The app binary has a few flags for testing without clicking around:
+The bare binary that SwiftPM builds (`.build/release/Shotski`) has a few flags for testing without clicking around.
+`build.sh` leaves them out of Shotski.app, so nothing else on your Mac can use its Screen Recording permission.
 
+- `--regressions` runs the automated tests on made-up data in a temporary folder. If you fix a bug, add a check here that fails without your fix.
 - `--demo out.gif` renders the README demo through the real editor on made-up data.
 - `--stitch tall.png out.png` simulates a scrolling capture of a tall image (fixed header, fixed side columns, a sticky bar that appears late) and reports how many pixels differ from the original. 0 is the goal.
 - `--text-styles in.png out.png` draws every text style on an image.
+
+The full list is at the top of `SelfTest.swift`. Run without a flag, the bare binary opens as the real app, with your real library.
+`--rec` saves to it too.
 
 ## Rules
 

@@ -45,6 +45,7 @@ enum Tool: Int, CaseIterable {
     var isBox: Bool { [.rect, .ellipse, .highlight, .blur, .redact, .spotlight, .crop].contains(self) }
 }
 
+let paletteNames = ["Red", "Orange", "Yellow", "Green", "Blue", "Purple", "Black", "White"]
 let palette: [NSColor] = [
     NSColor(red: 0.96, green: 0.23, blue: 0.27, alpha: 1),  // red
     NSColor(red: 1.00, green: 0.58, blue: 0.00, alpha: 1),  // orange
@@ -66,7 +67,7 @@ final class Annotation {
     var number: Int = 0
     var size: CGFloat           // S/M/L multiplier
     var style = Settings.textStyle   // text marks only
-    var pixelated: CGImage?     // cache for blur
+    var pixelated: (rect: CGRect, image: CGImage)?     // cache for blur
 
     init(tool: Tool, color: NSColor, start: CGPoint, size: CGFloat) {
         self.tool = tool; self.color = color; self.points = [start, start]; self.size = size
@@ -230,8 +231,9 @@ enum Renderer {
         ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
         ctx.restoreGState()
 
-        // Hiding marks first, then one spotlight layer, then everything else on top (so arrows stay bright).
-        let hide = annotations.filter { $0.tool == .blur || $0.tool == .redact }
+        // Blur, then black boxes, then one spotlight layer, then everything else on top (so arrows and labels stay bright).
+        // Blur is the only mark that reads the original pixels, so it must never land on top of a black box.
+        let hide = annotations.filter { $0.tool == .blur } + annotations.filter { $0.tool == .redact }
         let spots = annotations.filter { $0.tool == .spotlight }
         let rest = annotations.filter { ![.blur, .redact, .spotlight, .crop].contains($0.tool) }
         for a in hide { draw(a, image: image, in: ctx, pxScale: pxScale) }
@@ -277,8 +279,10 @@ enum Renderer {
             ctx.fill(a.rect)
 
         case .redact:
-            ctx.setFillColor(NSColor.black.cgColor)
-            ctx.fill(a.rect)
+            // Whole pixels, no soft edges: a half-covered row of pixels can still be read.
+            ctx.setShouldAntialias(false)
+            ctx.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 1))
+            ctx.fill(a.rect.integral)
 
         case .pen:
             guard a.points.count > 1 else { return }
@@ -326,11 +330,13 @@ enum Renderer {
 
         case .blur:
             let r = a.rect.integral.intersection(CGRect(x: 0, y: 0, width: image.width, height: image.height))
-            guard r.width >= 2, r.height >= 2 else { return }
-            if a.pixelated == nil || a.pixelated!.width != Int(r.width) || a.pixelated!.height != Int(r.height) {
-                a.pixelated = pixelate(image, r, pxScale: pxScale)
+            guard !r.isEmpty else { return }
+            if a.pixelated?.rect != r { a.pixelated = pixelate(image, r, pxScale: pxScale).map { (r, $0) } }
+            guard let px = a.pixelated?.image else {
+                // Never show what was meant to be hidden.
+                ctx.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 1)); ctx.fill(r)
+                return
             }
-            guard let px = a.pixelated else { return }
             ctx.translateBy(x: r.minX, y: r.maxY); ctx.scaleBy(x: 1, y: -1)
             ctx.draw(px, in: CGRect(x: 0, y: 0, width: r.width, height: r.height))
 
@@ -370,17 +376,25 @@ enum Renderer {
         return ci.createCGImage(out, from: CGRect(x: 0, y: 0, width: r.width, height: r.height))
     }
 
+    /// The image's own colors if we can draw in them. Grayscale and indexed files can't hold a red arrow, so they become sRGB.
+    private static func rgbSpace(_ image: CGImage) -> CGColorSpace {
+        if let s = image.colorSpace, s.model == .rgb, s.supportsOutput { return s }
+        return CGColorSpace(name: CGColorSpace.sRGB)!
+    }
+
     static func render(image: CGImage, annotations: [Annotation], pxScale: CGFloat, crop: CGRect? = nil) -> CGImage? {
         let w = image.width, h = image.height
         guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
-                                  space: image.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!,
+                                  space: rgbSpace(image),
                                   bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
         ctx.translateBy(x: 0, y: CGFloat(h)); ctx.scaleBy(x: 1, y: -1)   // top-left origin
         draw(image: image, annotations: annotations, in: ctx, pxScale: pxScale)
         guard let full = ctx.makeImage() else { return nil }
         if let crop {
             let r = crop.integral.intersection(CGRect(x: 0, y: 0, width: w, height: h))
-            if r.width >= 2, r.height >= 2 { return full.cropping(to: r) ?? full }   // CGImage cropping is top-left
+            // If the crop can't be done, fail. Handing back the whole image would show what was cut away.
+            guard r.width >= 2, r.height >= 2 else { return nil }
+            return full.cropping(to: r)                                             // CGImage cropping is top-left
         }
         return full
     }
@@ -435,8 +449,9 @@ final class CanvasView: NSView, NSTextFieldDelegate {
 
     private func snapshot() -> ([Annotation], CGRect?) { (annotations.map { $0.copy() }, crop) }
     /// Call before any change, so it can be undone.
-    func checkpoint() { undoStack.append(snapshot()); redoStack.removeAll(); if undoStack.count > 200 { undoStack.removeFirst() } }
+    func checkpoint() { changedSinceKept = true; undoStack.append(snapshot()); redoStack.removeAll(); if undoStack.count > 200 { undoStack.removeFirst() } }
     private func restore(_ s: ([Annotation], CGRect?)) {
+        changedSinceKept = true
         annotations = s.0; crop = s.1; selected = nil; needsDisplay = true; onChange?()
     }
     func undo() {
@@ -449,6 +464,10 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         undoStack.append(snapshot()); restore(s)
     }
     var hasChanges: Bool { !annotations.isEmpty || crop != nil }
+    /// Marks that would be lost if the window closed now. Copying or pinning the image counts as keeping it.
+    var hasUnsavedWork: Bool { (hasChanges && changedSinceKept) || !(editingField?.stringValue.isEmpty ?? true) }
+    private var changedSinceKept = false
+    func markKept() { changedSinceKept = false; onChange?() }
 
     private func add(_ a: Annotation) { checkpoint(); annotations.append(a); onChange?() }
     /// Used by the README demo generator (`--demo`): adds a mark without touching undo history.
@@ -461,14 +480,14 @@ final class CanvasView: NSView, NSTextFieldDelegate {
 
     func applyColor(_ i: Int) {
         colorIndex = i
-        if let s = selected, s.tool != .redact, s.tool != .blur { checkpoint(); s.color = palette[i]; needsDisplay = true }
+        if let s = selected, s.tool != .redact, s.tool != .blur { checkpoint(); s.color = palette[i]; needsDisplay = true; onChange?() }
     }
     func applySize(_ i: Int) {
         sizeIndex = max(0, min(sizeSteps.count - 1, i))
         if let s = selected {
             checkpoint(); s.size = size
             if s.tool == .text { s.style.pt = [16, 24, 40][sizeIndex]; textStyle = s.style; Settings.textStyle = s.style }
-            needsDisplay = true
+            needsDisplay = true; onChange?()
         } else if tool == .text {
             textStyle.pt = [16, 24, 40][sizeIndex]; Settings.textStyle = textStyle
         }
@@ -559,7 +578,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     override func mouseDragged(with event: NSEvent) {
         var p = toImage(convert(event.locationInWindow, from: nil))
         if let s = selected, let from = dragFrom {
-            if !moved { checkpoint(); moved = true }
+            if !moved { checkpoint(); moved = true; onChange?() }
             s.move(by: CGVector(dx: p.x - from.x, dy: p.y - from.y))
             dragFrom = p; needsDisplay = true
             return
@@ -574,6 +593,11 @@ final class CanvasView: NSView, NSTextFieldDelegate {
 
     override func mouseUp(with event: NSEvent) {
         dragFrom = nil
+        finishDrag()
+    }
+
+    /// Adds the mark being dragged out right now, if there is one.
+    private func finishDrag() {
         guard let a = current else { return }
         current = nil
         if a.tool == .crop {
@@ -659,6 +683,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     }
 
     func rendered() -> CGImage? {
+        finishDrag()        // pressing ↩ with the mouse still down must not drop the box you're drawing
         commitText()
         return Renderer.render(image: image, annotations: annotations, pxScale: pxScale, crop: crop)
     }
@@ -699,11 +724,8 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
 
     /// Opens a saved capture for more markup. Saving writes a new file; the original is left alone.
     static func open(file url: URL, sourceApp: String = "") {
-        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let img = CGImageSourceCreateImageAtIndex(src, 0, nil) else { Toast.show("Can't open \(url.lastPathComponent)"); return }
-        // Big images almost always came off a Retina screen.
-        let scale: CGFloat = (img.width >= 2200 || img.height >= 1400) ? 2 : 1
-        open(image: img, pointScale: scale, sourceApp: sourceApp, windowTitle: "")
+        guard let file = Library.load(url) else { Toast.show("Can't open \(url.lastPathComponent)"); return }
+        open(image: file.image, pointScale: file.pxScale, sourceApp: sourceApp, windowTitle: "")
     }
 
     init(image: CGImage, pxScale: CGFloat, sourceApp: String, windowTitle: String) {
@@ -745,7 +767,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         root.addSubview(makeToolbar(width: winSize.width, y: winSize.height - barH, height: barH))
         textBar = makeTextBar(width: winSize.width, y: winSize.height - barH - textBarH, height: textBarH)
         root.addSubview(textBar)
-        canvas.onChange = { [weak self] in self?.window?.isDocumentEdited = self?.canvas.hasChanges ?? false }
+        canvas.onChange = { [weak self] in self?.window?.isDocumentEdited = self?.canvas.hasUnsavedWork ?? false }
         canvas.onSelect = { [weak self] in self?.refreshButtons() }
         w.center()
         refreshButtons()
@@ -781,7 +803,8 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
             b.layer?.backgroundColor = c.cgColor; b.layer?.cornerRadius = 10
             b.layer?.borderColor = NSColor.separatorColor.cgColor; b.layer?.borderWidth = 1
             b.tag = i; b.target = self; b.action = #selector(pickColor(_:))
-            b.toolTip = "Color \(i + 1)"
+            b.toolTip = "\(paletteNames[i]) (\(i + 1))"
+            b.setAccessibilityLabel(paletteNames[i])
             b.widthAnchor.constraint(equalToConstant: 20).isActive = true
             b.heightAnchor.constraint(equalToConstant: 20).isActive = true
             colorButtons.append(b); colors.addArrangedSubview(b)
@@ -943,6 +966,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         sizeBar.selectedSegment = canvas.sizeIndex
         for b in colorButtons {
             let on = b.tag == canvas.colorIndex
+            b.setAccessibilityValue(on ? "Selected" : "")
             b.layer?.borderWidth = on ? 3 : 1
             b.layer?.borderColor = (on ? NSColor.controlAccentColor : NSColor.separatorColor).cgColor
         }
@@ -962,44 +986,79 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     @objc func redo(_ s: Any?) { canvas.redo() }
     @objc func deleteSelected(_ s: Any?) { canvas.deleteSelected(); refreshButtons() }
 
+    /// The finished picture, or nil (with a message) if it can't be drawn. Never falls back to the unedited image.
+    private func renderOrWarn() -> CGImage? {
+        guard let img = canvas.rendered() else { Toast.show("Couldn't draw your edits, so nothing was saved or copied", seconds: 4); return nil }
+        return img
+    }
+
     @objc func copyOnly(_ s: Any?) {
-        guard let img = canvas.rendered() else { return }
-        Library.copyImage(img, pxScale: canvas.pxScale)
+        guard let img = renderOrWarn() else { return }
+        guard Library.copyImage(img, pxScale: canvas.pxScale) else { Toast.show("Couldn't copy"); return }
+        canvas.markKept()
         Toast.show("Copied")
     }
 
+    /// Reads the picture as you've edited it, so blacked-out, blurred and cropped-away words aren't included.
     @objc func copyText(_ s: Any?) {
-        let img = canvas.image
+        guard let img = renderOrWarn() else { return }
+        let clipboard = Library.pasteboard.changeCount
         DispatchQueue.global(qos: .userInitiated).async {
             let text = Library.recognizeText(img) ?? ""
             DispatchQueue.main.async {
                 guard !text.isEmpty else { Toast.show("No text found"); return }
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(text, forType: .string)
-                Toast.show("Copied \(text.split(separator: "\n").count) lines of text")
+                // You copied something else while this was reading. Keep that.
+                guard Library.pasteboard.changeCount == clipboard else { Toast.show("Text not copied: the clipboard changed"); return }
+                Toast.show(Library.copyText(text) ? "Copied \(text.split(separator: "\n").count) lines of text" : "Couldn't copy")
             }
         }
     }
 
     @objc func pin(_ s: Any?) {
-        guard let img = canvas.rendered() else { return }
+        guard let img = renderOrWarn() else { return }
         PinWindow.show(img, pxScale: canvas.pxScale)
+        canvas.markKept()
     }
 
     /// Save to the folder + library, copy to clipboard, close.
     @objc func save(_ s: Any?) {
-        guard let img = canvas.rendered() else { return }
-        if let url = Library.shared.savePNG(img, sourceApp: sourceApp, windowTitle: windowTitle, pxScale: canvas.pxScale) {
-            if Settings.copyAfterSave { Library.copyImage(img, pxScale: canvas.pxScale) }
-            Toast.show(Settings.copyAfterSave ? "Saved and copied" : "Saved", detail: url.lastPathComponent)
-        } else {
+        guard let img = renderOrWarn() else { return }
+        guard let url = Library.shared.savePNG(img, sourceApp: sourceApp, windowTitle: windowTitle, pxScale: canvas.pxScale) else {
             Toast.show("Couldn't save to \(Settings.saveFolder.path)", seconds: 4)
             return
         }
+        let copied = Settings.copyAfterSave && Library.copyImage(img, pxScale: canvas.pxScale)
+        Toast.show(copied ? "Saved and copied" : "Saved", detail: url.lastPathComponent)
         close()
     }
 
-    @objc func discard(_ s: Any?) { close() }
+    /// Esc, ⌘W, the red button and Quit all come through here.
+    @objc func discard(_ s: Any?) { if windowShouldClose(window!) { close() } }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        guard canvas.hasUnsavedWork else { return true }
+        let a = NSAlert()
+        a.messageText = "Save your marked-up screenshot?"
+        a.informativeText = "If you don't save, it's gone."
+        a.addButton(withTitle: "Save")
+        a.addButton(withTitle: "Cancel")
+        a.addButton(withTitle: "Don't Save").hasDestructiveAction = true
+        switch a.runModal() {
+        case .alertFirstButtonReturn: save(nil); return false       // save closes the window itself
+        case .alertThirdButtonReturn: return true
+        default: return false
+        }
+    }
+
+    /// Before quitting: asks about each edited screenshot. False if the person cancelled.
+    static func closeAll() -> Bool {
+        for e in open where e.canvas.hasUnsavedWork {
+            e.window?.makeKeyAndOrderFront(nil)
+            e.discard(nil)
+            if open.contains(where: { $0 === e }) { return false }
+        }
+        return true
+    }
 
     func handleKey(_ e: NSEvent) -> Bool {
         if canvas.isEditingText { return false }
@@ -1011,7 +1070,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
             case "c": shift ? copyText(nil) : copyOnly(nil); return true
             case "s": save(nil); return true
             case "p": pin(nil); return true
-            case "w": close(); return true
+            case "w": discard(nil); return true
             default: return false
             }
         }

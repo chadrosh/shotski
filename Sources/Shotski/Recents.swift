@@ -15,7 +15,7 @@ struct RecentsActions {
 @Observable
 final class RecentsModel {
     var items: [Capture] = []
-    func reload() { items = Array(DB.shared.search("", limit: 12).filter(\.exists).prefix(12)) }
+    func reload() { items = Array(DB.shared.search("", limit: 60).filter(\.exists).prefix(12)) }
 }
 
 /// Click the menu-bar icon: the latest captures, with edit / copy / drag out.
@@ -53,7 +53,7 @@ struct RecentsView: View {
                 Text("Click to edit · drag into any app").font(.caption2).foregroundStyle(.secondary)
                 Spacer()
                 Button { actions.settings() } label: { Image(systemName: "gearshape") }
-                    .buttonStyle(.borderless).help("Settings & quit")
+                    .buttonStyle(.borderless).help("Settings & quit").accessibilityLabel("Settings and quit")
             }
         }
         .padding(12)
@@ -95,7 +95,7 @@ struct RecentTile: View {
             if hover {
                 HStack(spacing: 2) {
                     if capture.kind == "png" { tileButton("pencil", "Edit") { edit() } }
-                    tileButton("doc.on.doc", "Copy") { Library.copyFile(capture.url); Toast.show("Copied"); close() }
+                    tileButton("doc.on.doc", "Copy") { Library.copyFileWithToast(capture.url); close() }
                     if capture.kind == "png" { tileButton("pin", "Pin") { pin() } }
                     tileButton("folder", "Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([capture.url]); close() }
                 }
@@ -106,23 +106,28 @@ struct RecentTile: View {
         }
         .overlay(RoundedRectangle(cornerRadius: 6).stroke(hover ? Color.accentColor : .clear, lineWidth: 2))
         .onHover { hover = $0 }
-        .onTapGesture { capture.kind == "png" ? edit() : open() }
+        .onTapGesture { act() }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(capture.spokenName)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { act() }
+        .focusable()
+        .onKeyPress(.return) { act(); return .handled }
         .onDrag { NSItemProvider(contentsOf: capture.url) ?? NSItemProvider() }
         .help(capture.createdAt.formatted(date: .abbreviated, time: .shortened) + (capture.sourceApp.isEmpty ? "" : " · \(capture.sourceApp)"))
     }
 
     func tileButton(_ symbol: String, _ tip: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) { Image(systemName: symbol).font(.system(size: 11, weight: .semibold)).frame(width: 22, height: 20) }
-            .buttonStyle(.borderless).help(tip)
+            .buttonStyle(.borderless).help(tip).accessibilityLabel(tip)
     }
 
+    func act() { capture.kind == "png" ? edit() : open() }
     func edit() { close(); EditorWindowController.open(file: capture.url, sourceApp: capture.sourceApp) }
     func open() { close(); NSWorkspace.shared.open(capture.url) }
     func pin() {
         close()
-        guard let src = CGImageSourceCreateWithURL(capture.url as CFURL, nil),
-              let img = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return }
-        PinWindow.show(img, pxScale: (img.width >= 2200 || img.height >= 1400) ? 2 : 1)
+        if let f = Library.load(capture.url) { PinWindow.show(f.image, pxScale: f.pxScale) }
     }
 }
 
