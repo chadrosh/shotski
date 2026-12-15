@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/banner.svg" alt="Shotski: free screenshots and recordings for your Mac" width="100%"/>
+  <img src="assets/banner.svg" alt="Shotski. Take the shot. Find it later." width="100%"/>
 </p>
 
 # Shotski

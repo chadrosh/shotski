@@ -1,19 +1,18 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="320" viewBox="0 0 1280 320">
-  <defs>
-    <linearGradient id="bg" x1="0" y1="1" x2="1" y2="0">
-      <stop offset="0" stop-color="#2933F2"/>
-      <stop offset="1" stop-color="#8C38F2"/>
-    </linearGradient>
-  </defs>
-  <rect width="1280" height="320" fill="url(#bg)"/>
-  <g transform="translate(120 70)" fill="none" stroke="#fff" stroke-width="16" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M0 52 V0 H52"/>
-    <path d="M128 0 H180 V52"/>
-    <path d="M0 128 V180 H52"/>
-    <path d="M128 180 H180 V128"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="320" viewBox="0 0 1280 320" role="img" aria-label="Shotski. Take the shot. Find it later.">
+  <rect width="1280" height="320" fill="#151515"/>
+  <!-- The site's stripes, running off the right edge. -->
+  <path fill="#D4FF00" d="M1022 0H1172L1098 320H948Z"/>
+  <path fill="#FF4F00" d="M1196 0H1244L1170 320H1122Z"/>
+  <path fill="#FF4088" d="M1268 0H1292L1218 320H1194Z"/>
+  <!-- The mark: same shape as the site's header. -->
+  <g transform="translate(62 42) scale(1.75)">
+    <path d="M2 8V2h6M16 2h6v6M22 16v6h-6M8 22H2v-6" fill="none" stroke="#D4FF00" stroke-width="2.6"/>
+    <circle cx="12" cy="12" r="3.6" fill="#FF4F00"/>
   </g>
-  <circle cx="210" cy="160" r="30" fill="#FF525C"/>
-  <text x="370" y="168" font-family="-apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif" font-size="96" font-weight="700" fill="#fff">Shotski</text>
-  <text x="372" y="218" font-family="-apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif" font-size="30" fill="#fff" fill-opacity="0.9">Free screenshots and recordings for your Mac, with a library</text>
-  <text x="372" y="258" font-family="-apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif" font-size="30" fill="#fff" fill-opacity="0.9">that can search the words in your screenshots.</text>
+  <!-- The Mac's own typeface in its wide cut. Elsewhere this falls back to the system sans. -->
+  <g font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-weight="800" style="font-stretch:125%">
+    <text x="122" y="74" font-size="34" letter-spacing="-1.5" fill="#F5F2E9">shotski</text>
+    <text x="60" y="186" font-size="92" letter-spacing="-4.1" fill="#F5F2E9">Take the shot.</text>
+    <text x="60" y="278" font-size="92" letter-spacing="-4.1" fill="#D4FF00">Find it later.</text>
+  </g>
 </svg>
