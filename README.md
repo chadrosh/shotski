@@ -1,16 +1,20 @@
 <p align="center">
-  <img src="assets/banner.svg" alt="Shotski. Take the shot. Find it later." width="100%"/>
+  <img src="assets/banner.svg" alt="Shotski. Take the shot. Keep your $$." width="100%"/>
 </p>
 
 # Shotski
 
-A free, open-source screenshot and screen-recording app for the Mac menu bar, with a library that can search the words inside your screenshots. Everything runs on your Mac. No account, no cloud, no tracking, and nothing is sent over the network.
+Screenshots, screen recordings, GIFs, markup and a library that actually finds your stuff.
 
-Built by [Chad Rosh](https://github.com/chadrosh) as a replacement for Zapier's Zappy, which he used every day.
+Free. Open source. Runs on your Mac. No account, no subscription, no tracking, and no network code in the app.
+
+I've spent most of my adult life in SaaS and somehow ended up with a subscription for just about everything. I've also used Zapier's Zappy pretty much every day for years. I wanted something like it that could do more, so I started building it. Then I kept adding things I wanted, and it turned into something pretty damn useful. So here it is.
+
+[Chad Rosh](https://github.com/chadrosh)
 
 **Contributions welcome.** Found a way to make it better? [Open a PR](https://github.com/chadrosh/shotski/pulls). Run into a problem? [Open an issue](https://github.com/chadrosh/shotski/issues).
 
-<p align="center"><img src="assets/demo.gif" width="860" alt="Shotski editor: boxing a stat, numbering steps, redacting emails, highlighting, and adding a styled label with an arrow"></p>
+<p align="center"><img src="assets/demo.gif" width="860" alt="Shotski capturing a card statement, blacking out the name and card number, highlighting a $12.99 screenshot app, and adding a note: $156 a year for screenshots?"></p>
 
 ## How it works
 
@@ -43,6 +47,10 @@ Press **⌥⌘Z**, pick what to capture, and everything you make lands in one fo
                  └──────────────────────────────────────┘
 ```
 
+## Using it with AI chats
+
+Shotski has no AI in it and isn't connected to any. It's handy there anyway: capture the thing, draw an arrow, black out anything private, press **⌘C** and paste the picture into any chat that takes images. Once it's pasted, that company's privacy rules apply.
+
 ## What it does
 
 | Feature | What you get |
@@ -50,8 +58,8 @@ Press **⌥⌘Z**, pick what to capture, and everything you make lands in one fo
 | Capture (**⌥⌘Z**) | Drag an area, click a window, or press ↩ for the full screen. **S** screenshot, **V** video, **G** GIF, **L** scrolling capture. Esc cancels. |
 | Editor | Arrows, lines, boxes, circles, highlighter, pen, text, numbered steps, blur, solid redaction, spotlight and crop. One-key tools, undo, copy the text in an image, pin it on screen. |
 | Text | Any installed font and size, bold and italic, and Plain / Outline / Shadow / Box styles. |
-| Video and GIF | Pick a microphone and/or computer sound for a video, then press Start. Videos keep full Retina resolution at 30 or 60 fps. GIFs have no sound and play at 15 fps. |
-| Scrolling capture | Shotski scrolls the page and stitches one tall image. Sticky headers and fixed side columns appear once. Move the pointer off to pause, Done or Esc to finish, Cancel to throw it away. |
+| Video and GIF | Pick a microphone and/or computer sound for a video, then press Start. Videos keep full Retina resolution at 30 or 60 fps and are normally saved as MP4. GIFs have no sound and play at 15 fps. If a video or GIF can't be converted, the original recording is kept. |
+| Scrolling capture | Shotski scrolls the page and stitches one tall image. Sticky headers and fixed side columns appear once. Move the pointer off to pause, Done or Esc to finish, Cancel to throw it away. It stops at 25,000 pixels, and tells you if it loses its place on a page that moves. |
 | Menu-bar dropdown | Your latest captures. Click to edit, hover to copy, pin or show in Finder, or drag into any app. |
 | Library (**⌥⇧⌘L**) | Search screenshots by the words in them, and everything by file name, title, tags, notes and the app it came from. |
 
@@ -65,7 +73,7 @@ Press **⌥⌘Z**, pick what to capture, and everything you make lands in one fo
 4. The first time you capture, macOS asks for **Screen Recording** permission. Turn Shotski on in
    System Settings → Privacy & Security → Screen Recording, then capture again.
 
-Requires macOS 15 or later, on Apple silicon or Intel.
+Requires macOS 15 or later. The app is built for Apple silicon and Intel, and has only been tested on Apple silicon so far.
 
 Optional permissions, asked only when you use the feature:
 - **Microphone**: to record your voice into videos.
@@ -100,7 +108,7 @@ scripts/make-signing-identity.sh
 echo 'SIGN_IDENTITY="Shotski Local Signing"' >> .local.env
 ```
 
-`.local.env` (not committed) can also set `BUNDLE_ID`. The README demo is generated, not recorded: `.build/release/Shotski --demo assets/demo.gif` (made-up sample data). Releases are built with `scripts/release.sh`; see [RELEASING.md](RELEASING.md).
+`.local.env` (not committed) can also set `BUNDLE_ID`. The clip above and the pictures on the site are drawn by the app's own windows on made-up screens, not recorded from anyone's Mac: `site/media/make.sh`. Releases are built with `scripts/release.sh`; see [RELEASING.md](RELEASING.md).
 
 ### Layout
 
@@ -116,6 +124,10 @@ echo 'SIGN_IDENTITY="Shotski Local Signing"' >> .local.env
 
 The library is SQLite at `~/Library/Application Support/Shotski/library.sqlite` (`captures` plus the FTS5 index `captures_fts`).
 The `ai_summary` and `embedding` columns are reserved for future, opt-in AI features.
+
+## Coming from Zappy?
+
+Shotski was built as an open-source alternative to it. If your old captures are in a folder on your Mac, choose that folder in Settings and Shotski offers to add them, so you can search them with the rest. Shotski isn't made by Zapier or connected to it.
 
 ## Contributing
 
