@@ -1,0 +1,11 @@
+<!doctype html><!-- The picture shown when the site is shared, and (with #icon) the site's icon. make.sh draws both. -->
+<meta charset="utf-8"><style>
+*{margin:0;box-sizing:border-box}html,body{background:transparent}
+.og{width:1200px;height:630px;background:#151515;overflow:hidden;position:relative;color:#F5F2E9;display:none}
+h1{font:800 86px/1 system-ui;font-stretch:125%;letter-spacing:-.045em;padding:58px 64px 0}h1 span{color:#D4FF00;display:block}
+img{position:absolute;left:64px;top:292px;width:1240px;border-radius:10px}
+.icon{width:256px;height:256px;display:none}
+body:has(#card:target) .og,body:has(#icon:target) .icon{display:block}
+</style>
+<div class="og" id="card"><h1>Take the shot.<span>Find it later.</span></h1><img src="../public/img/editor.webp"></div>
+<svg class="icon" id="icon" viewBox="0 0 256 256"><rect width="256" height="256" rx="56" fill="#151515"/><path d="M52 100V52h48M156 52h48v48M204 156v48h-48M100 204H52v-48" fill="none" stroke="#D4FF00" stroke-width="20"/><circle cx="128" cy="128" r="27" fill="#FF4F00"/></svg>

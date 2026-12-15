@@ -1,106 +1,161 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Shotski: free screenshots and recordings for the Mac</title>
-<meta name="description" content="A free, open-source screenshot and screen-recording app for the Mac menu bar. Search your screenshots by the words in them. No account, no cloud.">
+<title>Shotski: screenshots and screen recordings you can find again</title>
+<meta name="description" content="A free, open-source screenshot and screen recording app for the Mac, with a library that searches the words inside your screenshots. No account, no cloud.">
+<meta name="theme-color" content="#151515">
 <link rel="icon" type="image/png" href="/favicon.png">
+<link rel="canonical" href="https://getshotski.com/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://getshotski.com/">
 <meta property="og:title" content="Shotski">
 <meta property="og:description" content="Free, open-source screenshots and recordings for the Mac. Search your screenshots by the words in them.">
-<meta property="og:image" content="https://getshotski.com/icon.png">
-<style>
-  * { box-sizing: border-box; }
-  html { -webkit-text-size-adjust: 100%; }
-  body {
-    margin: 0; background: #fff; color: #111;
-    font: 17px/1.6 -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
-  }
-  main, footer { max-width: 720px; margin: 0 auto; padding: 0 24px; }
-  a { color: #111; text-underline-offset: 3px; }
-  a:hover { color: #555; }
-
-  .top { display: flex; align-items: center; gap: 14px; padding-top: 56px; }
-  .top img { width: 56px; height: 56px; }
-  .top h1 { font-size: 28px; margin: 0; letter-spacing: -0.01em; }
-  .lede { font-size: 21px; line-height: 1.45; margin: 22px 0 26px; }
-  .get { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; margin-bottom: 8px; }
-  .dl {
-    display: inline-block; background: #111; color: #fff; text-decoration: none;
-    padding: 11px 20px; border-radius: 8px; font-weight: 600;
-  }
-  .dl:hover { background: #333; color: #fff; }
-  .meta { color: #666; font-size: 15px; }
-
-  figure { margin: 40px 0 0; }
-  figure img { display: block; width: 100%; height: auto; border: 1px solid #e5e5e5; border-radius: 8px; }
-  figcaption { color: #666; font-size: 14px; margin-top: 8px; }
-
-  h2 { font-size: 20px; margin: 56px 0 10px; }
-  ul, ol { padding-left: 22px; margin: 0; }
-  li { margin: 6px 0; }
-  kbd {
-    font: 600 13px/1 -apple-system, BlinkMacSystemFont, sans-serif;
-    border: 1px solid #ccc; border-bottom-width: 2px; border-radius: 5px; padding: 2px 5px; background: #fafafa;
-  }
-
-  footer {
-    color: #666; font-size: 14px; margin-top: 72px; padding-top: 20px; padding-bottom: 48px;
-    border-top: 1px solid #eee; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 24px;
-  }
-  footer a { color: #666; }
-</style>
+<meta property="og:image" content="https://getshotski.com/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="The Shotski editor marking up a snow report, with the words: Take the shot. Find it later.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="/site.css">
 </head>
 <body>
-<main>
+<a class="skip" href="#main">Skip to content</a>
 
-  <div class="top">
-    <img src="/icon.png" alt="">
-    <h1>Shotski</h1>
-  </div>
+<header class="wrap top">
+  <a class="brand" href="/" aria-label="Shotski home">
+    <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path d="M2 8V2h6M16 2h6v6M22 16v6h-6M8 22H2v-6" fill="none" stroke="#D4FF00" stroke-width="2.6"/><circle cx="12" cy="12" r="3.6" fill="#FF4F00"/></svg>
+    <span>shotski</span>
+  </a>
+  <nav aria-label="Project">
+    <a href="https://github.com/chadrosh/shotski">Source</a>
+    <a href="https://github.com/chadrosh/shotski/blob/main/VERSIONS.md">Versions</a>
+    <a href="#get">Install</a>
+  </nav>
+</header>
 
-  <p class="lede">Free screenshots, screen recordings and GIFs for the Mac. Everything goes into one library, and you can search your screenshots by the words in them.</p>
+<main id="main">
 
-  <div class="get">
+<section class="wrap hero">
+  <h1>Take the shot. <span>Find it later.</span></h1>
+  <div class="pitch">
+    <p>Shotski takes screenshots and records your Mac’s screen. Everything goes into one library, and you can search your screenshots by the words in them.</p>
     <a class="dl" href="https://github.com/chadrosh/shotski/releases/latest">Download for Mac</a>
-    <a href="https://github.com/chadrosh/shotski">Source on GitHub</a>
+    <p class="fine">Free and open source. macOS 15 or later.</p>
   </div>
-  <div class="meta">macOS 15 or later. Apple silicon and Intel. MIT license.</div>
-
-  <figure>
-    <img src="/demo.gif" width="860" alt="The Shotski editor boxing a stat, numbering steps, redacting emails, highlighting and adding a label with an arrow">
-    <figcaption>The editor, with made-up sample data.</figcaption>
+  <figure class="editor">
+    <video id="clip" muted loop playsinline preload="none" poster="/img/editor.webp" width="2480" height="1420"
+      aria-label="In Shotski’s editor: three email addresses are blacked out, a row is highlighted, a lift that’s on hold is circled, and a red label asks “Gondola at 8?”">
+      <source src="/img/editor-narrow.mp4" type="video/mp4" media="(max-width: 720px)">
+      <source src="/img/editor.mp4" type="video/mp4">
+    </video>
+    <figcaption>Shotski’s editor. The ski resort is made up.<noscript><a href="/img/editor.mp4">Play the clip</a></noscript><button id="play" type="button" hidden>Pause</button></figcaption>
   </figure>
+  <dl class="legend" aria-label="Editor tools and their keys">
+    <div><dt><kbd>A</kbd></dt><dd>Arrow</dd></div>
+    <div><dt><kbd>L</kbd></dt><dd>Line</dd></div>
+    <div><dt><kbd>R</kbd></dt><dd>Box</dd></div>
+    <div><dt><kbd>O</kbd></dt><dd>Circle</dd></div>
+    <div><dt><kbd>H</kbd></dt><dd>Highlight</dd></div>
+    <div><dt><kbd>P</kbd></dt><dd>Pen</dd></div>
+    <div><dt><kbd>T</kbd></dt><dd>Text</dd></div>
+    <div><dt><kbd>N</kbd></dt><dd>Steps</dd></div>
+    <div><dt><kbd>B</kbd></dt><dd>Blur</dd></div>
+    <div><dt><kbd>X</kbd></dt><dd>Black box</dd></div>
+    <div><dt><kbd>F</kbd></dt><dd>Spotlight</dd></div>
+    <div><dt><kbd>C</kbd></dt><dd>Crop</dd></div>
+  </dl>
+  <p class="secret">Blur is for looks. For passwords and email addresses, use the black box: what’s under it is gone from the saved picture.</p>
+</section>
 
-  <h2>What it does</h2>
-  <ul>
-    <li><kbd>⌥⌘Z</kbd> to capture an area, a window or the full screen. <kbd>S</kbd> screenshot, <kbd>V</kbd> video, <kbd>G</kbd> GIF, <kbd>L</kbd> scrolling page.</li>
-    <li>Mark up with arrows, boxes, text, numbered steps, highlighter, blur, redaction, spotlight and crop.</li>
-    <li>Record video with your microphone, your Mac's sound, or both.</li>
-    <li>Scrolling capture stitches a whole page into one image.</li>
-    <li>Your recent captures sit in the menu bar. Drag one into any app, or pin it on screen.</li>
-    <li>The library (<kbd>⌥⇧⌘L</kbd>) finds screenshots by the text in them, and everything by file name, tags, notes or the app it came from.</li>
-  </ul>
+<section class="capture" id="capture">
+  <div class="wrap">
+    <h2>Press <kbd>⌥⌘Z</kbd> and drag.</h2>
+    <div class="modes" role="group" aria-label="What to capture. Choosing one changes the picture below.">
+      <button type="button" data-mode="s" aria-pressed="true"><kbd>S</kbd><strong>Screenshot</strong><span>Drag an area, click a window, or press Return for the whole screen.</span></button>
+      <button type="button" data-mode="v" aria-pressed="false"><kbd>V</kbd><strong>Video</strong><span>An MP4 with your microphone, your Mac’s sound, both or neither.</span></button>
+      <button type="button" data-mode="g" aria-pressed="false"><kbd>G</kbd><strong>GIF</strong><span>A silent loop, for showing someone where to click.</span></button>
+      <button type="button" data-mode="l" aria-pressed="false"><kbd>L</kbd><strong>Scrolling page</strong><span>A page too long for the screen, as one tall picture.</span></button>
+    </div>
+  </div>
+  <picture>
+    <source media="(max-width: 720px)" srcset="/img/capture-s-narrow.webp" width="1200" height="1135">
+    <img src="/img/capture-s.webp" width="3360" height="1600" loading="lazy" decoding="async" alt="A Mac screen, dimmed except for the part of a trail map being selected. A label gives its size, 420 by 330. A bar at the top lists the keys for each kind of capture.">
+  </picture>
+</section>
 
-  <h2>Private</h2>
-  <p>No account, no cloud, no analytics. Text recognition runs on your Mac. Nothing you capture is sent anywhere, and the code is open so you can check.</p>
+<section class="light find" data-sk-surface="light" id="find">
+  <div class="wrap">
+    <h2>The wifi password is in there somewhere.</h2>
+    <div class="say">
+      <p>You took a picture of it at the cabin, more than a year ago. Shotski read the words in it then, right on your Mac. Press <kbd>⌥⇧⌘L</kbd>, type one of them, and there it is.</p>
+      <div class="queries" role="group" aria-label="Search the library for">
+        <span aria-hidden="true">Search for</span>
+        <button type="button" data-q="wifi" aria-pressed="true">wifi</button>
+        <button type="button" data-q="refund" aria-pressed="false">refund</button>
+        <button type="button" data-q="econnrefused" aria-pressed="false">econnrefused</button>
+        <button type="button" data-q="all" aria-pressed="false">nothing</button>
+      </div>
+    </div>
+    <figure>
+      <picture>
+        <source media="(max-width: 720px)" srcset="/img/library-wifi-narrow.webp" width="1140" height="1180">
+        <img src="/img/library-wifi.webp" width="2480" height="1536" loading="lazy" decoding="async" alt="">
+      </picture>
+      <figcaption id="found" aria-live="polite">“wifi” finds a group chat, a router page and the welcome sheet from the cabin.</figcaption>
+    </figure>
+  </div>
+</section>
 
-  <h2>Install</h2>
-  <ol>
-    <li>Download the .dmg from the <a href="https://github.com/chadrosh/shotski/releases/latest">latest release</a>.</li>
-    <li>Drag Shotski into Applications and open it. It runs in the menu bar.</li>
-    <li>The first time you capture, allow Screen Recording in System Settings, then capture again.</li>
-  </ol>
+<section class="wrap long" id="long">
+  <figure><img src="/img/long-page.webp" width="1200" height="3160" loading="lazy" decoding="async" alt="A complete trail guide web page captured as one tall picture, from its title to its last paragraph."></figure>
+  <div>
+    <h2>A whole page in one picture.</h2>
+    <p>Press <kbd>L</kbd>, pick the page, and Shotski scrolls it and joins the pieces. A header that follows you down the page is only kept once.</p>
+    <p>Move the pointer away to pause. To scroll for you, Shotski needs the Accessibility permission. Without it, you scroll and it does the joining.</p>
+  </div>
+</section>
+
+<section class="light yours" data-sk-surface="light">
+  <div class="wrap">
+    <h2>It stays on your Mac.</h2>
+    <div>
+      <p>There’s nothing to sign up for, and none of Shotski’s code talks to the internet. You can check, because <a href="https://github.com/chadrosh/shotski">the source is public</a>.</p>
+      <dl>
+        <div><dt>Your captures</dt><dd>Ordinary files in <code>Pictures/Shotski</code>, or any folder you choose</dd></div>
+        <div><dt>Your library</dt><dd>One SQLite file on your Mac</dd></div>
+        <div><dt>The license</dt><dd><a href="https://github.com/chadrosh/shotski/blob/main/LICENSE">MIT</a>: use it, change it, share it</dd></div>
+        <div><dt>Found a bug?</dt><dd><a href="https://github.com/chadrosh/shotski/issues">Open an issue</a>, or fix it and send the change</dd></div>
+      </dl>
+    </div>
+  </div>
+</section>
+
+<section class="get" id="get">
+  <div class="wrap">
+    <h2>Get Shotski</h2>
+    <ol>
+      <li>Open the download and drag Shotski into Applications.</li>
+      <li>Open it. You’ll see your library. After that Shotski lives in the menu bar, where your latest captures are ready to drag into another app or pin on screen.</li>
+      <li>Press <kbd>⌥⌘Z</kbd>. The first time, macOS asks you to allow Screen Recording. Turn Shotski on, then press it again.</li>
+    </ol>
+    <a class="dl" href="https://github.com/chadrosh/shotski/releases/latest">Download for Mac</a>
+    <p class="fine">macOS 15 or later, on Apple silicon or Intel.</p>
+  </div>
+  <svg class="stripes" viewBox="0 0 396 600" preserveAspectRatio="xMaxYMid slice" aria-hidden="true"><path fill="#D4FF00" d="M138.500 0H288.500L150 600H0Z"/><path fill="#FF4F00" d="M312.500 0H360.500L222 600H174Z"/><path fill="#FF4088" d="M384.500 0H408.500L270 600H246Z"/></svg>
+</section>
 
 </main>
 
-<footer>
+<footer class="wrap">
   <span>© 2026 Dangerous Human LLC</span>
-  <span>
-    <a href="https://github.com/chadrosh/shotski">Source</a> ·
-    <a href="https://github.com/chadrosh/shotski/issues">Issues</a> ·
+  <nav aria-label="Footer">
+    <a href="https://github.com/chadrosh/shotski">Source</a>
+    <a href="https://github.com/chadrosh/shotski/issues">Issues</a>
     <a href="https://github.com/chadrosh/shotski/blob/main/SECURITY.md">Security</a>
-  </span>
+  </nav>
 </footer>
+
+<script src="/site.js" defer></script>
 </body>
 </html>

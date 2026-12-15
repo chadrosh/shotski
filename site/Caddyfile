@@ -6,7 +6,7 @@
 		Referrer-Policy strict-origin-when-cross-origin
 		-Server
 	}
-	@assets path *.png *.gif
+	@assets path *.png *.webp *.mp4
 	header @assets Cache-Control "public, max-age=86400"
 	file_server
 }
