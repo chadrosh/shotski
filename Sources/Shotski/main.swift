@@ -49,6 +49,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             Library.shared.backfillOCR()
         }
         Task { await Recorder.recoverLeftovers() }
+        if openedByHand { LibraryWindowController.show() }
 
         #if !SHOTSKI_APP
         openTestWindows()
@@ -88,6 +89,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
     #endif
+
+    /// Opening Shotski always shows something: on a Mac with a notch and a full menu bar, its icon can be out of sight.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        LibraryWindowController.show()
+        return false
+    }
+
+    /// Opened from Finder, Spotlight or the Dock, rather than started by macOS at login.
+    private var openedByHand: Bool {
+        guard let e = NSAppleEventManager.shared().currentAppleEvent, e.eventID == AEEventID(kAEOpenApplication) else { return false }
+        return e.paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue != OSType(keyAELaunchedAsLogInItem)
+    }
 
     func registerHotkeys(quiet: Bool = false) {
         captureHotkeyOK = HotKeys.shared.register(id: 1, Settings.captureShortcut) { CaptureController.shared.start() }

@@ -61,7 +61,7 @@ Press **⌥⌘Z**, pick what to capture, and everything you make lands in one fo
 
 1. Get **Shotski-x.y.z.dmg** from the [latest release](../../releases/latest).
 2. Open it and drag **Shotski** into **Applications**.
-3. Open Shotski. It lives in the menu bar (no Dock icon).
+3. Open Shotski. It lives in the menu bar (no Dock icon). If the menu bar is full, the icon can hide behind the notch; opening Shotski again shows the library.
 4. The first time you capture, macOS asks for **Screen Recording** permission. Turn Shotski on in
    System Settings → Privacy & Security → Screen Recording, then capture again.
 
