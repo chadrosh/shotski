@@ -428,12 +428,13 @@ final class ScrollCapture: NSObject {
     }
 
     /// `warning` is shown instead of the usual message when the image may not be the whole page.
-    private func finish(warning: String? = nil) {
+    /// Quit calls this too.
+    func finish(warning: String? = nil) {
         guard !over else { return }
         dismiss()
         guard let img = stitcher.compose() else { Toast.show("Nothing captured"); return }
         guard let url = Library.shared.savePNG(img, sourceApp: sourceApp, windowTitle: windowTitle, pxScale: pxScale) else {
-            EditorWindowController.open(image: img, pointScale: pxScale, sourceApp: sourceApp, windowTitle: windowTitle)
+            EditorWindowController.open(image: img, pointScale: pxScale, sourceApp: sourceApp, windowTitle: windowTitle, saveFailed: true)
             Toast.show("Couldn't save to \(Settings.saveFolder.path). The capture is open in the editor.", seconds: 6)
             return
         }

@@ -155,6 +155,20 @@ enum Regressions {
         check(canvas.hasUnsavedWork, "edits after copying ask again")
         canvas.markKept(); c.close()
 
+        // Save pressed on a picture with no marks, and the folder can't be written.
+        let folder = Settings.saveFolder, blocked = dir.appendingPathComponent("Blocked", isDirectory: true)
+        try? FileManager.default.createDirectory(at: blocked, withIntermediateDirectories: true)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: blocked.path)
+        let plain = EditorWindowController(image: img, pxScale: 1, sourceApp: "", windowTitle: "")
+        Settings.saveFolder = blocked
+        plain.save(nil)
+        Settings.saveFolder = folder
+        try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: blocked.path)
+        check(plain.canvas.hasUnsavedWork, "after a save fails, closing asks first, even with no marks")
+        plain.copyOnly(nil)
+        check(!plain.canvas.hasUnsavedWork, "and copying it settles that")
+        plain.close()
+
         let doc = page(["Invoice for Acme", "Password hunter2secret", "Thank you"])
         let before = Library.recognizeText(doc) ?? ""
         let hidden = Renderer.render(image: doc, annotations: [mark(.redact, CGRect(x: 0, y: 88, width: 900, height: 88))], pxScale: 1)
@@ -291,6 +305,19 @@ enum Regressions {
         model.query = ""; model.reload()
         await settle(model) { model.items.count > 1 }
         model.selection = a
+
+        // A search that read the library just before an edit finishes just after it. Holding the main thread makes that certain.
+        try? await Task.sleep(nanoseconds: 1_000_000_000)      // let the refreshes from saving finish
+        DB.shared.update(a, note: "first"); model.reload()
+        await settle(model) { model.selected?.note == "first" }
+        model.reload()
+        usleep(300_000)
+        DB.shared.update(a, note: "second"); model.refresh(a)
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        let soon = model.selected?.note
+        await settle(model) { false }
+        check(soon == "second" && model.selected?.note == "second", "a slow search can't bring back a note you've changed", "\(soon ?? "nothing")")
+
         let shot = await draw(model)
         // The first tile's thumbnail: one of the two colors above, not the gray placeholder.
         var colored = false
@@ -426,6 +453,24 @@ enum Regressions {
     }
     private static var crashed: [MovieWriter] = []
 
+    /// Overwrites the stored pictures between two times. Returns how many bytes were hit.
+    private static func damage(_ url: URL, from: Double, to: Double) async -> Int {
+        guard let track = try? await AVURLAsset(url: url).loadTracks(withMediaType: .video).first,
+              let start = try? await track.load(.timeRange).start.seconds,
+              let cursor = track.makeSampleCursor(presentationTimeStamp: CMTime(seconds: start + from, preferredTimescale: 600)),
+              let file = try? FileHandle(forUpdating: url) else { return 0 }
+        defer { try? file.close() }
+        var hit = 0
+        while cursor.presentationTimeStamp.seconds < start + to {
+            let r = cursor.currentSampleStorageRange
+            guard r.offset >= 0, r.length > 0 else { return hit }
+            try? file.seek(toOffset: UInt64(r.offset)); try? file.write(contentsOf: Data(repeating: 0xFF, count: Int(r.length)))
+            hit += Int(r.length)
+            if cursor.stepInDecodeOrder(byCount: 1) != 1 { break }
+        }
+        return hit
+    }
+
     private static func tracks(_ url: URL, _ type: AVMediaType) async -> [Double] {
         var out: [Double] = []
         for t in (try? await AVURLAsset(url: url).loadTracks(withMediaType: type)) ?? [] { out.append(((try? await t.load(.timeRange).duration.seconds) ?? 0)) }
@@ -486,6 +531,12 @@ enum Regressions {
         let sum = (0..<150).reduce(0.0) { $0 + MovieExport.gifDelay(frame: $1, fps: 15) }
         check(abs(sum - 10) < 0.0001, "GIF timing doesn't drift", "\(sum)")
 
+        // Two seconds of the video can't be read. The GIF would stand still there, and the video is deleted after it.
+        let damaged = await record((0..<900).map { Double($0) / 30 }, length: 30, sound: false)
+        let hit = await damage(damaged.url, from: 10, to: 12)
+        let partly = try? await MovieExport.save(damaged.url, gif: true, mixSound: false, gifWidth: 160, to: out)
+        check(hit > 0 && partly?.kind == "mp4", "a GIF that would freeze for seconds is saved as a video instead", "\(hit) bytes damaged, \(partly?.kind ?? "nothing")")
+
         // Saving to a folder that can't be written must not lose the recording.
         let locked = dir.appendingPathComponent("Locked", isDirectory: true)
         let safe = await record([0, 0.5], length: 1, sound: false)
@@ -498,6 +549,8 @@ enum Regressions {
         let killed = await record(times, length: 9, sound: true, finish: false)
         let junk = Recorder.workDir.appendingPathComponent("99999999-junk.mov")
         try? Data("junk".utf8).write(to: junk)
+        let unreadable = Recorder.workDir.appendingPathComponent("99999999-big.mov")
+        try? Data(repeating: 7, count: 1_000_000).write(to: unreadable)
         let running = Recorder.workDir.appendingPathComponent("\(ProcessInfo.processInfo.processIdentifier)-live.mov")
         try? Data("live".utf8).write(to: running)
         let had = DB.shared.count(), recovered = await Recorder.recoverLeftovers()
@@ -506,6 +559,10 @@ enum Regressions {
         for c in video { longest = max(longest, await MovieExport.seconds(c.url)) }
         check(killed.ok && recovered == 2 && DB.shared.count() == had + 2 && longest > 5, "a recording cut off by a crash is recovered", "recovered \(recovered), \(longest)s of 9")
         check(!fm.fileExists(atPath: junk.path) && fm.fileExists(atPath: running.path), "recovery clears junk and leaves a running recording alone")
+        let left = (try? fm.contentsOfDirectory(at: Recorder.workDir, includingPropertiesForKeys: nil)) ?? []
+        let kept = left.filter { Library.shared.fileSize($0) == 1_000_000 }
+        let second = await Recorder.recoverLeftovers()
+        check(kept.count == 1 && second == 0 && fm.fileExists(atPath: kept[0].path), "a recording that can't be read is kept through every launch, not deleted", "\(kept.count) left")
 
         check(Recorder.bitrate(width: 5120, height: 2880, fps: 60, quality: .best) <= 60_000_000, "bitrate is capped")
         let empty = dir.appendingPathComponent("empty.mov")

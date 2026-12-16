@@ -191,8 +191,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func quit() { NSApp.perform(#selector(NSApplication.terminate(_:)), with: nil, afterDelay: 0) }
     @objc func about() { NSApp.activate(ignoringOtherApps: true); NSApp.orderFrontStandardAboutPanel(nil) }
 
-    /// Quitting (or logging out) never throws away edits or a recording: it asks about the first and finishes the second.
+    /// Quitting (or logging out) never throws away edits, a scrolling capture or a recording: it asks about the first and finishes the other two.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        // First, because if it can't be saved it opens in the editor, which then asks.
+        if let s = ScrollCapture.current, s.isRunning { s.finish() }
         guard EditorWindowController.closeAll() else { return .terminateCancel }
         guard Recorder.shared.isBusy else { return .terminateNow }
         quitting = true

@@ -131,12 +131,13 @@ enum MovieExport {
 
         guard let d = CGImageDestinationCreateWithURL(dest as CFURL, UTType.gif.identifier as CFString, count, nil) else { return false }
         CGImageDestinationSetProperties(d, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFLoopCount: 0]] as CFDictionary)
-        var last: CGImage?, missed = 0
+        var last: CGImage?, missed = 0, inARow = 0
         for i in 0..<count {
             let t = CMTime(seconds: Double(i) / fps, preferredTimescale: 600)
-            if let img = try? await gen.image(at: t).image { last = scaled(img, maxWidth: maxWidth) } else { missed += 1 }
-            // A frame that can't be read repeats the one before, so the timing stays right.
-            guard let last, missed <= count / 10 else { return false }
+            if let img = try? await gen.image(at: t).image { last = scaled(img, maxWidth: maxWidth); inARow = 0 } else { missed += 1; inARow += 1 }
+            // A frame that can't be read repeats the one before, so the timing stays right. Half a second of that
+            // is a visible freeze: give up, and you get the video instead.
+            guard let last, missed <= count / 10, Double(inARow) < fps / 2 else { return false }
             let delay = gifDelay(frame: i, fps: fps)
             CGImageDestinationAddImage(d, last, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: delay,
                                                                                  kCGImagePropertyGIFUnclampedDelayTime: delay]] as CFDictionary)

@@ -16,6 +16,7 @@ final class LibraryModel {
     private var observer: Any?
     private let searchQueue = DispatchQueue(label: "shotski.search", qos: .userInitiated)
     private var request = 0
+    private var answered = 0
 
     init() {
         reload()
@@ -41,6 +42,7 @@ final class LibraryModel {
             let found = DB.shared.search(text, filter: kind), total = DB.shared.count()
             DispatchQueue.main.async {
                 guard let self, self.request == mine else { return }
+                self.answered = mine
                 self.items = found; self.total = total
                 // Don't jump to another capture: the next click on the trash button would hit the wrong one.
                 if let s = self.selection, !found.contains(where: { $0.id == s }) { self.selection = nil }
@@ -48,7 +50,9 @@ final class LibraryModel {
         }
     }
 
+    /// Call after changing a capture. A search still running may have read it before the change, so its answer is dropped and asked for again.
     func refresh(_ id: Int64) {
+        if answered != request { request += 1; scheduleReload() }
         guard let fresh = DB.shared.get(id), let i = items.firstIndex(where: { $0.id == id }) else { return }
         items[i] = fresh
     }
@@ -59,7 +63,8 @@ final class LibraryModel {
         guard there else { forget(c, "Removed from the library"); return }
         NSWorkspace.shared.recycle([c.url]) { _, err in
             DispatchQueue.main.async {
-                if err == nil || !c.exists { self.forget(c, "Moved to Trash") } else { Toast.show("Couldn't move to Trash") }
+                // Only a move that worked. A file can also vanish because its disk was unplugged; its notes must survive that.
+                if err == nil { self.forget(c, "Moved to Trash") } else { Toast.show("Couldn't move to Trash") }
             }
         }
     }

@@ -30,7 +30,8 @@ final class Recorder: NSObject, SCStreamDelegate, SCStreamOutput, @unchecked Sen
     private var session: Session?
     private var startingStream: SCStream?
     private var startFailure: Error?
-    private var startedAt = Date()
+    private var startedAt = 0.0             // by `now`, so changing the Mac's clock can't upset it
+    private static var now: Double { CMClockGetTime(CMClockGetHostTimeClock()).seconds }
     private var border: NSWindow?
     private(set) var lastSaved: URL?        // for the `--rec` test hook
 
@@ -105,7 +106,7 @@ final class Recorder: NSObject, SCStreamDelegate, SCStreamOutput, @unchecked Sen
             startingStream = nil
             session = Session(stream: stream, movie: m, gif: gif, mixSound: useMic && useSystem, sourceApp: sourceApp,
                               windowTitle: windowTitle, width: cfg.width, height: cfg.height)
-            startedAt = Date()
+            startedAt = Recorder.now
             if windowID == nil { showBorder(rect) }
             phase = .recording
         } catch {
@@ -156,7 +157,7 @@ final class Recorder: NSObject, SCStreamDelegate, SCStreamOutput, @unchecked Sen
         }
     }
 
-    var elapsed: TimeInterval { isRecording ? Date().timeIntervalSince(startedAt) : 0 }
+    var elapsed: TimeInterval { isRecording ? Recorder.now - startedAt : 0 }
 
     // MARK: stop and save
 
@@ -192,8 +193,12 @@ final class Recorder: NSObject, SCStreamDelegate, SCStreamOutput, @unchecked Sen
     @MainActor
     private func save(_ s: Session, finished: Bool) async {
         if !finished, await MovieExport.seconds(s.movie.url) <= 0 {
-            try? FileManager.default.removeItem(at: s.movie.url)
-            Toast.show("Nothing was recorded", seconds: 3)
+            if s.movie.hasFrames {      // something was recorded, so leave the file for recoverLeftovers()
+                Toast.show("This recording can't be read right now. It's been kept, and Shotski will try again the next time it opens.", seconds: 8)
+            } else {
+                try? FileManager.default.removeItem(at: s.movie.url)
+                Toast.show("Nothing was recorded", seconds: 3)
+            }
             return
         }
         do {
@@ -219,20 +224,31 @@ final class Recorder: NSObject, SCStreamDelegate, SCStreamOutput, @unchecked Sen
     /// Recordings in progress live next to the library, not in the temporary folder that macOS empties.
     static var workDir: URL { DB.supportDir.appendingPathComponent("Recordings", isDirectory: true) }
 
+    private static let unreadableMark = "-unreadable"
+
     private static func workFile() throws -> URL {
         try FileManager.default.createDirectory(at: workDir, withIntermediateDirectories: true)
         return workDir.appendingPathComponent("\(ProcessInfo.processInfo.processIdentifier)-\(UUID().uuidString).mov")
     }
 
     /// Saves recordings left behind by a crash or a failed save. Returns how many were recovered.
+    /// One that can't be read is kept and tried again on every launch; you're told about it once.
     @discardableResult
     static func recoverLeftovers() async -> Int {
         let files = (try? FileManager.default.contentsOfDirectory(at: workDir, includingPropertiesForKeys: nil)) ?? []
-        var saved = 0
+        var saved = 0, unreadable = 0
         for f in files where f.pathExtension == "mov" {
             // The name starts with the process that made it. Leave it alone if that's still running.
             guard let pid = Int32(f.lastPathComponent.prefix { $0 != "-" }), kill(pid, 0) != 0 else { continue }
-            guard await MovieExport.seconds(f) > 0 else { try? FileManager.default.removeItem(at: f); continue }
+            guard await MovieExport.seconds(f) > 0 else {
+                if let bytes = try? f.resourceValues(forKeys: [.fileSizeKey]).fileSize, bytes < 1024 {
+                    try? FileManager.default.removeItem(at: f)      // too small to hold a picture
+                } else if !f.lastPathComponent.contains(unreadableMark) {
+                    let marked = f.deletingPathExtension().lastPathComponent + unreadableMark + ".mov"
+                    if (try? FileManager.default.moveItem(at: f, to: workDir.appendingPathComponent(marked))) != nil { unreadable += 1 }
+                }
+                continue
+            }
             let tracks = (try? await AVURLAsset(url: f).loadTracks(withMediaType: .audio).count) ?? 0
             let size = (try? await AVURLAsset(url: f).loadTracks(withMediaType: .video).first?.load(.naturalSize)) ?? .zero
             guard let r = try? await MovieExport.save(f, gif: false, mixSound: tracks > 1, gifWidth: 0, to: Settings.saveFolder) else { continue }
@@ -240,6 +256,7 @@ final class Recorder: NSObject, SCStreamDelegate, SCStreamOutput, @unchecked Sen
             saved += 1
         }
         if saved > 0 { Toast.show(saved == 1 ? "Recovered a recording that wasn't saved last time" : "Recovered \(saved) recordings that weren't saved last time", seconds: 5) }
+        else if unreadable > 0 { Toast.show("A recording from last time can't be read. It's been kept in \(workDir.path)", seconds: 8) }
         return saved
     }
 

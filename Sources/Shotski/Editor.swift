@@ -464,10 +464,13 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         undoStack.append(snapshot()); restore(s)
     }
     var hasChanges: Bool { !annotations.isEmpty || crop != nil }
-    /// Marks that would be lost if the window closed now. Copying or pinning the image counts as keeping it.
-    var hasUnsavedWork: Bool { (hasChanges && changedSinceKept) || !(editingField?.stringValue.isEmpty ?? true) }
+    /// Work that would be lost if the window closed now. Copying or pinning the image counts as keeping it.
+    var hasUnsavedWork: Bool { (hasChanges && changedSinceKept) || saveFailed || !(editingField?.stringValue.isEmpty ?? true) }
     private var changedSinceKept = false
-    func markKept() { changedSinceKept = false; onChange?() }
+    /// A save was tried and didn't work, so this window has the only copy, marks or not.
+    private var saveFailed = false
+    func markKept() { changedSinceKept = false; saveFailed = false; onChange?() }
+    func markSaveFailed() { saveFailed = true; onChange?() }
 
     private func add(_ a: Annotation) { checkpoint(); annotations.append(a); onChange?() }
     /// Used by the README demo generator (`--demo`): adds a mark without touching undo history.
@@ -713,8 +716,9 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
                                "American Typewriter", "Menlo", "Courier New", "Marker Felt", "Chalkboard SE", "Noteworthy",
                                "Bradley Hand", "Impact", "Arial Rounded MT Bold", "Rockwell", "Copperplate"]
 
-    static func open(image: CGImage, pointScale: CGFloat, sourceApp: String, windowTitle: String) {
+    static func open(image: CGImage, pointScale: CGFloat, sourceApp: String, windowTitle: String, saveFailed: Bool = false) {
         let c = EditorWindowController(image: image, pxScale: pointScale, sourceApp: sourceApp, windowTitle: windowTitle)
+        if saveFailed { c.canvas.markSaveFailed() }
         open.append(c)
         c.showWindow(nil)
         c.window?.makeKeyAndOrderFront(nil)
@@ -1024,6 +1028,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     @objc func save(_ s: Any?) {
         guard let img = renderOrWarn() else { return }
         guard let url = Library.shared.savePNG(img, sourceApp: sourceApp, windowTitle: windowTitle, pxScale: canvas.pxScale) else {
+            canvas.markSaveFailed()
             Toast.show("Couldn't save to \(Settings.saveFolder.path)", seconds: 4)
             return
         }
@@ -1038,7 +1043,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         guard canvas.hasUnsavedWork else { return true }
         let a = NSAlert()
-        a.messageText = "Save your marked-up screenshot?"
+        a.messageText = canvas.hasChanges ? "Save your marked-up screenshot?" : "Save your screenshot?"
         a.informativeText = "If you don't save, it's gone."
         a.addButton(withTitle: "Save")
         a.addButton(withTitle: "Cancel")
