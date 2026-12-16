@@ -41,15 +41,17 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
 # The app is built without the command-line test hooks (see Tools in Settings.swift), in a folder of its own,
 # so .build/release/Shotski stays the test binary.
-BUILD=(swift build -c release --scratch-path .build/app -Xswiftc -DSHOTSKI_APP)
+# One-chip and two-chip builds don't share a folder: rebuilding after switching between them fails.
+OUT=.build/app; [[ "$UNIVERSAL" == 1 ]] && OUT=.build/app-universal
+BUILD=(swift build -c release --scratch-path $OUT -Xswiftc -DSHOTSKI_APP)
 if [[ "$UNIVERSAL" == 1 ]]; then
   $BUILD --triple arm64-apple-macosx15.0
   $BUILD --triple x86_64-apple-macosx15.0
   lipo -create -output "$APP/Contents/MacOS/Shotski" \
-    .build/app/arm64-apple-macosx/release/Shotski .build/app/x86_64-apple-macosx/release/Shotski
+    $OUT/arm64-apple-macosx/release/Shotski $OUT/x86_64-apple-macosx/release/Shotski
 else
   $BUILD
-  cp .build/app/release/Shotski "$APP/Contents/MacOS/Shotski"
+  cp $OUT/release/Shotski "$APP/Contents/MacOS/Shotski"
 fi
 # A message only the test hooks contain. (check.sh makes sure it's still in the test binary.)
 if grep -aq "width and height must be more than 0" "$APP/Contents/MacOS/Shotski"; then

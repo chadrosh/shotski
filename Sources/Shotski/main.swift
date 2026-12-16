@@ -284,6 +284,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func showMenu() {
+        panel.orderOut(nil)         // a dropdown left open by a click would cover the menu
         let menu = NSMenu(); menu.delegate = self
         status.menu = menu
         status.button?.performClick(nil)
