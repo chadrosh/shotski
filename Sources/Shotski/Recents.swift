@@ -42,7 +42,7 @@ struct RecentsView: View {
                     ForEach(Array(stride(from: 0, to: model.items.count, by: 3)), id: \.self) { i in
                         GridRow {
                             ForEach(0..<3, id: \.self) { j in
-                                if i + j < model.items.count { RecentTile(capture: model.items[i + j], close: actions.close) }
+                                if i + j < model.items.count { RecentTile(capture: model.items[i + j], close: actions.close).id(model.items[i + j].id) }
                                 else { Color.clear.frame(height: 82) }
                             }
                         }

@@ -3,7 +3,7 @@ import AppKit
 import ImageIO
 import UniformTypeIdentifiers
 
-/// `Shotski --demo out.gif` renders the README demo: the real editor marking up a made-up screenshot.
+/// `Shotski --demo out.gif` runs the real editor on a made-up screenshot and films it. (The README's clip comes from site/media/make.sh.)
 /// Nothing from your screen is used.
 enum Demo {
     static func sampleImage() -> CGImage {
@@ -144,7 +144,7 @@ enum Demo {
         if let png = CGImageDestinationCreateWithURL(URL(fileURLWithPath: out + ".last.png") as CFURL, UTType.png.identifier as CFString, 1, nil) {
             CGImageDestinationAddImage(png, frames.last!.0, nil); CGImageDestinationFinalize(png)
         }
-        exit(0)
+        exit(ok ? 0 : 1)
     }
 }
 #endif

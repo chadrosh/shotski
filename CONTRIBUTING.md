@@ -35,7 +35,7 @@ Run `scripts/make-signing-identity.sh` once and add the line it prints to `.loca
 | `DB.swift`, `Library.swift`, `LibraryWindow.swift` | SQLite + FTS5 library, OCR, search window |
 | `Recents.swift`, `main.swift`, `Settings.swift` | Menu-bar dropdown, app delegate, preferences |
 | `Regressions.swift` | The automated tests |
-| `SelfTest.swift`, `Demo.swift` | Command-line test hooks and the README demo |
+| `SelfTest.swift`, `Demo.swift` | Command-line test hooks and the editor demo |
 
 ## Test hooks
 
@@ -43,7 +43,7 @@ The bare binary that SwiftPM builds (`.build/release/Shotski`) has a few flags f
 `build.sh` leaves them out of Shotski.app, so nothing else on your Mac can use its Screen Recording permission.
 
 - `--regressions` runs the automated tests on made-up data in a temporary folder. If you fix a bug, add a check here that fails without your fix.
-- `--demo out.gif` renders the README demo through the real editor on made-up data.
+- `--demo out.gif` marks up a made-up screenshot in the real editor and saves it as a GIF. (The README's clip comes from `site/media/make.sh`.)
 - `--stitch tall.png out.png` simulates a scrolling capture of a tall image (fixed header, fixed side columns, a sticky bar that appears late) and reports how many pixels differ from the original. 0 is the goal.
 - `--text-styles in.png out.png` draws every text style on an image.
 

@@ -43,8 +43,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
 
         // Index whatever is already in the save folder, then OCR it in the background.
+        let folder = Settings.autoImport ? Settings.saveFolder : nil
         DispatchQueue.global(qos: .utility).async {
-            let added = Settings.autoImport ? Library.shared.importFolder() : 0
+            let added = folder.map { Library.shared.importFolder($0) } ?? 0
             if added > 0 { NSLog("Shotski imported \(added) existing captures") }
             Library.shared.backfillOCR()
         }
@@ -219,8 +220,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc func rescan() {
+        let folder = Settings.saveFolder
+        var addNew = true
+        // You said no to the files that were already in this folder, so don't add them now without asking.
+        if !Settings.autoImport {
+            let n = (Library.media(in: folder) ?? []).filter { DB.shared.known($0.path) == nil }.count
+            if n > 0 {
+                NSApp.activate(ignoringOtherApps: true)
+                let a = NSAlert()
+                a.messageText = n == 1 ? "Add 1 file in “\(folder.lastPathComponent)” that isn't in your library?" : "Add \(n) files in “\(folder.lastPathComponent)” that aren't in your library?"
+                a.informativeText = "Shotski would list them and read the words in the pictures, on this Mac. The files stay where they are."
+                a.addButton(withTitle: "Don't Add")
+                a.addButton(withTitle: n == 1 ? "Add It" : "Add Them")
+                addNew = a.runModal() == .alertSecondButtonReturn
+            }
+        }
         DispatchQueue.global(qos: .utility).async {
-            let n = Library.shared.importFolder()
+            let n = Library.shared.importFolder(folder, addNew: addNew)
             DB.shared.retryFailedOCR()
             Library.shared.backfillOCR()
             Toast.show(n == 0 ? "Library is up to date" : "Added \(n) captures")
@@ -259,8 +275,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NSApp.activate(ignoringOtherApps: true)
         guard p.runModal() == .OK, let u = p.url, u.standardizedFileURL != Settings.saveFolder.standardizedFileURL else { return }
         // Picking a place to save isn't the same as asking to have everything there read, so ask.
-        let n = Library.media(in: u).count
-        var index = true
+        let found = Library.media(in: u), n = found?.count ?? 0
+        var index = found != nil        // if the folder can't be read yet, don't add what turns up in it later
         if n > 0 {
             let a = NSAlert()
             a.messageText = "Add the \(n) pictures and videos already in “\(u.lastPathComponent)” to your library?"

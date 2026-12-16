@@ -90,10 +90,15 @@ final class Library {
         guard CGImageDestinationFinalize(dest),
               let url = try? Library.place(staged, as: Library.fileName(prefix: "Screen Shot", ext: "png"), in: folder) else { return nil }
         let id = DB.shared.insert(path: url.path, kind: "png", createdAt: Date(), width: image.width, height: image.height,
-                                  bytes: fileSize(url), sourceApp: sourceApp, windowTitle: windowTitle)
+                                  bytes: fileSize(url), sourceApp: sourceApp, windowTitle: windowTitle, modified: Library.modified(url))
         if id > 0 { ocr(id: id, url: url) } else { Library.reportNotIndexed() }
         NotificationCenter.default.post(name: Library.changed, object: nil)
         return url
+    }
+
+    /// When a file last changed, or 0 if macOS won't say.
+    private static func modified(_ url: URL) -> Double {
+        (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate?.timeIntervalSince1970 ?? 0
     }
 
     func addRecording(_ url: URL, kind: String, width: Int, height: Int, sourceApp: String, windowTitle: String) {
@@ -119,26 +124,37 @@ final class Library {
     static let mediaTypes = ["png", "jpg", "jpeg", "gif", "mp4", "mov"]
 
     /// Pictures and videos sitting directly in a folder. Subfolders, hidden files and links are left out.
-    static func media(in folder: URL) -> [URL] {
-        let keys: [URLResourceKey] = [.creationDateKey, .fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey]
-        let items = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles])) ?? []
+    /// Nil if the folder can't be read.
+    static func media(in folder: URL) -> [URL]? {
+        // Read through a linked folder, but name the files the way they were saved: by the path you picked.
+        guard let items = try? FileManager.default.contentsOfDirectory(at: folder.resolvingSymlinksInPath(),
+            includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey], options: [.skipsHiddenFiles]) else { return nil }
         return items.filter { url in
             guard mediaTypes.contains(url.pathExtension.lowercased()),
                   let v = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]) else { return false }
             return v.isRegularFile == true && v.isSymbolicLink != true
-        }
+        }.map { folder.appendingPathComponent($0.lastPathComponent) }
     }
 
     /// Indexes every capture already in the save folder (in place — nothing is moved or renamed), and
     /// re-reads files whose contents changed since. Returns how many new files were added.
+    /// With `addNew` off, it only looks at files the library already has.
     @discardableResult
-    func importFolder(_ folder: URL = Settings.saveFolder) -> Int {
+    func importFolder(_ folder: URL = Settings.saveFolder, addNew: Bool = true) -> Int {
         var added = 0, changed = 0
-        for url in Library.media(in: folder) {
+        var dates: [(id: Int64, modified: Double)] = []
+        for url in Library.media(in: folder) ?? [] {
             let vals = try? url.resourceValues(forKeys: [.creationDateKey, .fileSizeKey])
-            let bytes = Int64(vals?.fileSize ?? 0)
+            let bytes = Int64(vals?.fileSize ?? 0), modified = Library.modified(url)
             let known = DB.shared.known(url.path)
-            if let known, known.bytes == bytes || bytes == 0 { continue }
+            if known == nil, !addNew { continue }
+            if let known {
+                if bytes == 0 { continue }
+                if known.bytes == bytes {
+                    if modified == 0 || known.modified == modified { continue }
+                    if known.modified == 0 || known.kind == "mp4" { dates.append((known.id, modified)); continue }
+                }
+            }
             let kind: String
             switch url.pathExtension.lowercased() {
             case "gif": kind = "gif"
@@ -148,15 +164,16 @@ final class Library {
             let (w, h) = kind == "mp4" ? (0, 0) : Library.pixelSize(url) ?? (0, 0)
             if let known {
                 // Say you blacked something out in Preview: the old words must not stay searchable.
-                if kind != "mp4", DB.shared.fileChanged(known.id, width: w, height: h, bytes: bytes) { changed += 1 }
+                if kind != "mp4", DB.shared.fileChanged(known.id, width: w, height: h, bytes: bytes, modified: modified) { changed += 1 }
                 continue
             }
             let date = Library.dateFromName(url.lastPathComponent) ?? vals?.creationDate ?? Date()
-            guard DB.shared.insert(path: url.path, kind: kind, createdAt: date, width: w, height: h, bytes: bytes) > 0 else {
+            guard DB.shared.insert(path: url.path, kind: kind, createdAt: date, width: w, height: h, bytes: bytes, modified: modified) > 0 else {
                 Library.reportNotIndexed(); break
             }
             added += 1
         }
+        DB.shared.noteDates(dates)
         if added + changed > 0 { DispatchQueue.main.async { NotificationCenter.default.post(name: Library.changed, object: nil) } }
         return added
     }
@@ -183,7 +200,11 @@ final class Library {
     @discardableResult
     private static func readText(id: Int64, url: URL) -> Bool {
         autoreleasepool {
-            if let t = recognizeText(url) { return DB.shared.update(id, ocrText: t) || DB.shared.get(id) == nil }
+            guard let before = DB.shared.get(id)?.modified else { return true }
+            if let t = recognizeText(url) {
+                // If the file changed while it was being read, these are its old words. It's still waiting, so it's read again.
+                return DB.shared.update(id, ocrText: t, ifModified: before) || DB.shared.get(id)?.modified != before
+            }
             return DB.shared.markOCRFailed(id)
         }
     }

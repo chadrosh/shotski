@@ -57,7 +57,7 @@ fi
 if grep -aq "width and height must be more than 0" "$APP/Contents/MacOS/Shotski"; then
   echo "The test hooks were built into the app. Something is wrong with this build."; exit 1
 fi
-cp Resources/AppIcon.icns "$APP/Contents/Resources/"
+cp Resources/AppIcon.icns LICENSE "$APP/Contents/Resources/"
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

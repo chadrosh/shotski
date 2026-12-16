@@ -112,7 +112,7 @@ final class Thumbs {
     func clear() { cache.removeAllObjects() }
 
     func image(for c: Capture, size: CGFloat, _ done: @escaping (NSImage?) -> Void) {
-        let key = "\(c.id)#\(c.bytes)#\(c.path)#\(Int(size))" as NSString       // bytes: the file may be edited in place
+        let key = "\(c.id)#\(c.bytes)#\(c.modified)#\(c.path)#\(Int(size))" as NSString       // the file may be edited in place
         if let i = cache.object(forKey: key) { done(i); return }
         let req = QLThumbnailGenerator.Request(fileAt: c.url, size: CGSize(width: size, height: size),
                                                scale: NSScreen.main?.backingScaleFactor ?? 2, representationTypes: .thumbnail)
@@ -128,6 +128,8 @@ struct Thumb: View {
     let capture: Capture
     let size: CGFloat
     @State private var image: NSImage?
+    @State private var wanted = ""
+    private var key: String { "\(capture.id)#\(capture.bytes)#\(capture.modified)" }
     var body: some View {
         ZStack {
             if let image {
@@ -136,10 +138,11 @@ struct Thumb: View {
                 Rectangle().fill(.quaternary)
             }
         }
-        .task(id: "\(capture.id)#\(capture.bytes)") {
-            let wanted = capture.id
-            image = nil
-            Thumbs.shared.image(for: capture, size: size) { if wanted == capture.id { image = $0 } }
+        .task(id: key) {
+            // A slow thumbnail for the capture that was here before must not land on this one.
+            let mine = key
+            wanted = mine; image = nil
+            Thumbs.shared.image(for: capture, size: size) { if wanted == mine { image = $0 } }
         }
     }
 }
@@ -392,8 +395,11 @@ final class LibraryWindowController: NSWindowController, NSWindowDelegate {
 
     static func show() {
         if shared == nil { shared = LibraryWindowController() }
-        DispatchQueue.global(qos: .utility).async {   // pick up files saved by anything else
-            if Settings.autoImport { Library.shared.importFolder(); Library.shared.backfillOCR() }
+        if Settings.autoImport {
+            let folder = Settings.saveFolder
+            DispatchQueue.global(qos: .utility).async {   // pick up files saved by anything else
+                Library.shared.importFolder(folder); Library.shared.backfillOCR()
+            }
         }
         shared?.model.reload()
         shared?.showWindow(nil)

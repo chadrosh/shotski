@@ -24,7 +24,7 @@ enum Regressions {
         Tools.useSandbox(dir)
         guard DB.supportDir == dir, Settings.saveFolder.path.hasPrefix(dir.path) else { print("not isolated"); return false }
 
-        print("editor"); editor()
+        print("editor"); await editor()
         print("scrolling capture"); scrolling()
         print("area selection"); selection()
         print("library"); await library()
@@ -97,7 +97,7 @@ enum Regressions {
 
     // MARK: editor
 
-    private static func editor() {
+    private static func editor() async {
         let img = noise(400, 300)
         let box = CGRect(x: 100, y: 80, width: 120, height: 60), blurOver = CGRect(x: 60, y: 60, width: 200, height: 120)
         for (name, marks) in [("a box drawn after a blur", [mark(.blur, blurOver), mark(.redact, box)]),
@@ -121,7 +121,7 @@ enum Regressions {
         check(moved != nil && moved == fresh, "a moved blur shows its new place, not the old one")
 
         let cut = Renderer.render(image: img, annotations: [], pxScale: 1, crop: CGRect(x: 10, y: 20, width: 100, height: 50))
-        check(cut?.width == 100 && cut?.height == 50, "crop keeps just the crop")
+        check(cut != nil && cut.map(pixels) == img.cropping(to: CGRect(x: 10, y: 20, width: 100, height: 50)).map(pixels), "crop keeps exactly the crop")
         check(Renderer.render(image: img, annotations: [], pxScale: 1, crop: CGRect(x: 900, y: 900, width: 50, height: 50)) == nil,
               "a crop that can't be done gives nothing, not the whole image")
 
@@ -153,6 +153,20 @@ enum Regressions {
         check(!canvas.hasUnsavedWork, "a copied screenshot doesn't ask")
         canvas.undo(); canvas.redo()
         check(canvas.hasUnsavedWork, "edits after copying ask again")
+
+        // Copy or save pressed while a thin strip is still being dragged out with the crop tool.
+        c.setTool(.crop)
+        canvas.mouseDown(with: mouse(.leftMouseDown, CGPoint(x: 20, y: 40)))
+        canvas.mouseDragged(with: mouse(.leftMouseDragged, CGPoint(x: 220, y: 46)))
+        let strip = canvas.rendered()
+        canvas.mouseUp(with: mouse(.leftMouseUp, CGPoint(x: 220, y: 46)))
+        check(strip.map { (200...202).contains($0.width) && (6...8).contains($0.height) } == true, "a thin crop gives the strip, never the whole picture",
+              "\(strip?.width ?? 0) × \(strip?.height ?? 0)")
+        canvas.resetCrop()
+        canvas.mouseDown(with: mouse(.leftMouseDown, CGPoint(x: 20, y: 40)))
+        canvas.mouseDragged(with: mouse(.leftMouseDragged, CGPoint(x: 24, y: 44)))
+        canvas.mouseUp(with: mouse(.leftMouseUp, CGPoint(x: 24, y: 44)))
+        check(canvas.crop == nil, "a click that slips a little with the crop tool doesn't crop")
         canvas.markKept(); c.close()
 
         // Save pressed on a picture with no marks, and the folder can't be written.
@@ -175,6 +189,19 @@ enum Regressions {
         let after = hidden.flatMap { Library.recognizeText($0) } ?? ""
         check(before.contains("hunter2secret") && !after.lowercased().contains("hunter") && after.contains("Acme"),
               "copied text leaves out what's blacked out", "before: \(before) / after: \(after)")
+
+        // Copy Text, then black something out and Copy Text again before the first one is done.
+        let reader = EditorWindowController(image: doc, pxScale: 1, sourceApp: "", windowTitle: "")
+        Library.pasteboard.clearContents()
+        let start = Library.pasteboard.changeCount
+        reader.copyText(nil)
+        reader.canvas.demoAppend(mark(.redact, CGRect(x: 0, y: 88, width: 900, height: 88)))
+        reader.copyText(nil)
+        for _ in 0..<200 where Library.pasteboard.changeCount == start { try? await Task.sleep(nanoseconds: 50_000_000) }
+        try? await Task.sleep(nanoseconds: 1_500_000_000)       // and whichever comes second
+        let copied = Library.pasteboard.string(forType: .string) ?? ""
+        check(copied.contains("Acme") && !copied.lowercased().contains("hunter"), "Copy Text pressed twice keeps the newer text", copied)
+        reader.close()
     }
 
     // MARK: scrolling capture
@@ -266,6 +293,52 @@ enum Regressions {
         Library.shared.importFolder()
         await readAll()
         check(found == 1 && db.search("pineapple").isEmpty && db.search("nothing").count == 1, "a picture edited elsewhere is read again and its old words forgotten", "found \(found)")
+
+        // Changed again, and the new file happens to be exactly as big as the old one.
+        if let id = db.known(pic.path)?.id {
+            db.update(id, title: "Kept title", ocrText: "pineapple")
+            try? fm.setAttributes([.modificationDate: Date(timeIntervalSinceNow: 60)], ofItemAtPath: pic.path)
+            Library.shared.importFolder()
+            await readAll()
+            check(db.search("pineapple").isEmpty && db.search("nothing").count == 1 && db.get(id)?.title == "Kept title",
+                  "even when the edited picture has the same size, and its title stays")
+            // Words read from the version before this one arrive late.
+            let now = db.get(id)?.modified ?? 0
+            check(now > 0 && !db.update(id, ocrText: "pineapple", ifModified: now - 60) && db.search("pineapple").isEmpty,
+                  "words read from an older version of the file are dropped")
+            // A library from before file dates were kept: note the date, don't read everything again.
+            db.run("UPDATE captures SET modified=0 WHERE id=?", [id])
+            db.update(id, ocrText: "tangerine")
+            Library.shared.importFolder()
+            check(db.search("tangerine").count == 1 && db.get(id)?.modified == now, "an older library isn't read all over again")
+        } else { check(false, "the edited picture is in the library") }
+
+        // Title saving switched off between taking a capture and saving it.
+        Settings.storeWindowTitles = true
+        Library.shared.savePNG(solid(20, 20, 0, 1, 1), sourceApp: "", windowTitle: "Wisteria")
+        Settings.storeWindowTitles = false
+        Library.shared.savePNG(solid(20, 20, 1, 1, 0), sourceApp: "", windowTitle: "Orchidcase")
+        check(db.search("wisteria").count == 1 && db.search("orchidcase").isEmpty, "a window title isn't stored once you've turned that off")
+
+        journal()
+
+        // The folder is reached through a link, as when Pictures lives on another disk.
+        let real = dir.appendingPathComponent("Disk", isDirectory: true), link = dir.appendingPathComponent("Linked", isDirectory: false)
+        try? fm.createDirectory(at: real.appendingPathComponent("Shots"), withIntermediateDirectories: true)
+        try? fm.createSymbolicLink(at: link, withDestinationURL: real)
+        for through in [link.appendingPathComponent("Shots", isDirectory: true), link] {
+            Settings.saveFolder = through
+            let saved = Library.shared.savePNG(solid(20, 20, 0.5, 0, 1), sourceApp: "", windowTitle: "")
+            let twice = Library.shared.importFolder()
+            let other = through.appendingPathComponent("Café photo.png")
+            writePNG(solid(20, 20, 0, 0.5, 1), other)
+            let declined = Library.shared.importFolder(addNew: false), taken = Library.shared.importFolder(), again = Library.shared.importFolder()
+            check(saved != nil && twice == 0 && declined == 0 && taken == 1 && again == 0 && db.search("café").contains { $0.path == other.path },
+                  through == link ? "and so does a linked folder itself" : "a folder behind a link lists each capture once", "\(twice) \(declined) \(taken) \(again)")
+            try? fm.removeItem(at: other)
+        }
+        Settings.saveFolder = folder
+        await readAll()
 
         let broken = folder.appendingPathComponent("broken.png")
         try? Data("not a picture".utf8).write(to: broken)
@@ -366,6 +439,23 @@ enum Regressions {
             guard let d = try? Data(contentsOf: dir.appendingPathComponent(name)) else { return false }
             return d.range(of: Data(word.utf8)) != nil
         }
+    }
+
+    /// Another program reading the library while a capture is trashed keeps its words in the journal. The next launch clears them.
+    private static func journal() {
+        let file = dir.appendingPathComponent("journal.sqlite"), wal = dir.appendingPathComponent("journal.sqlite-wal")
+        func holds() -> Bool { (try? Data(contentsOf: wal))?.range(of: Data("cassowary".utf8)) != nil }
+        let db = DB(path: file.path)
+        let id = db.insert(path: "/nowhere/b.png", kind: "png", createdAt: Date(), width: 1, height: 1, bytes: 1)
+        db.update(id, ocrText: "cassowary")
+        var other: OpaquePointer?
+        sqlite3_open(file.path, &other)
+        sqlite3_exec(other, "BEGIN; SELECT count(*) FROM captures;", nil, nil, nil)
+        db.markDeleted(id)
+        let held = holds()
+        sqlite3_exec(other, "COMMIT", nil, nil, nil); sqlite3_close(other)
+        let next = DB(path: file.path)
+        check(held && !holds() && next.search("cassowary").isEmpty, "words left in the journal by another reader go at the next launch", "held before: \(held)")
     }
 
     /// Older versions left the words of trashed captures in the library. Build one like that, then open it.

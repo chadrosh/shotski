@@ -17,6 +17,7 @@ struct Capture: Identifiable, Hashable {
     var tags: String          // comma separated
     var ocrText: String
     var favorite: Bool
+    var modified: Double = 0  // when the file last changed, as of the last scan. 0: not noted yet
 
     var url: URL { URL(fileURLWithPath: path) }
     var fileName: String { url.lastPathComponent }
@@ -55,8 +56,15 @@ final class DB {
         sqlite3_busy_timeout(db, 1000)
         exec("PRAGMA journal_mode=WAL;")
         exec("PRAGMA secure_delete=ON;")     // deleted text is overwritten, not just unlinked
-        migrate()
+        guard migrate() else {
+            NSLog("Shotski can't update its library")
+            sqlite3_close(db); db = nil
+            Toast.show("Can't update the Shotski library. Is the disk full? New captures still save to your folder.", seconds: 6)
+            return
+        }
         scrubDeleted()
+        // Trashing empties the write-ahead log, unless another program was reading the library just then. Finish that here.
+        exec("PRAGMA wal_checkpoint(TRUNCATE);")
     }
 
     /// Versions before this one kept the text, notes and title of captures you had moved to the Trash. Clear those once.
@@ -65,10 +73,9 @@ final class DB {
         guard scalar("SELECT COUNT(*) FROM meta WHERE key='scrubbed'") == 0 else { return }
         for id in ids("SELECT id FROM captures WHERE deleted=1 AND path NOT LIKE 'deleted:%'") where !markDeleted(id) { return }
         if exec("INSERT INTO captures_fts(captures_fts) VALUES('optimize');") { run("INSERT OR REPLACE INTO meta VALUES('scrubbed','1')") }
-        exec("PRAGMA wal_checkpoint(TRUNCATE);")
     }
 
-    private func migrate() {
+    private func migrate() -> Bool {
         exec("""
         CREATE TABLE IF NOT EXISTS captures(
           id INTEGER PRIMARY KEY,
@@ -96,6 +103,8 @@ final class DB {
           tokenize='unicode61 remove_diacritics 2');
         CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);
         """)
+        return scalar("SELECT COUNT(*) FROM pragma_table_info('captures') WHERE name='modified'") > 0
+            || exec("ALTER TABLE captures ADD COLUMN modified REAL NOT NULL DEFAULT 0")
     }
 
     @discardableResult
@@ -178,7 +187,7 @@ final class DB {
 
     // MARK: captures
 
-    private let cols = "id,path,kind,created_at,width,height,bytes,source_app,window_title,title,note,tags,ocr_text,favorite"
+    private let cols = "id,path,kind,created_at,width,height,bytes,source_app,window_title,title,note,tags,ocr_text,favorite,modified"
 
     private func row(_ st: OpaquePointer?) -> Capture {
         Capture(id: sqlite3_column_int64(st, 0), path: str(st, 1), kind: str(st, 2),
@@ -186,21 +195,31 @@ final class DB {
                 width: Int(sqlite3_column_int64(st, 4)), height: Int(sqlite3_column_int64(st, 5)),
                 bytes: sqlite3_column_int64(st, 6), sourceApp: str(st, 7), windowTitle: str(st, 8),
                 title: str(st, 9), note: str(st, 10), tags: str(st, 11), ocrText: str(st, 12),
-                favorite: sqlite3_column_int(st, 13) != 0)
+                favorite: sqlite3_column_int(st, 13) != 0, modified: sqlite3_column_double(st, 14))
     }
 
-    /// The capture already stored for a path, with the file size it had when it was indexed.
-    func known(_ path: String) -> (id: Int64, bytes: Int64)? {
+    /// The capture already stored for a path, with the size and date its file had when it was indexed.
+    func known(_ path: String) -> (id: Int64, kind: String, bytes: Int64, modified: Double)? {
         lock.lock(); defer { lock.unlock() }
-        let id = scalar("SELECT id FROM captures WHERE path=?", [path])
-        return id > 0 ? (id, scalar("SELECT bytes FROM captures WHERE id=?", [id])) : nil
+        guard let st = prepare("SELECT id,kind,bytes,modified FROM captures WHERE path=?") else { return nil }
+        defer { sqlite3_finalize(st) }
+        bind(st, [path])
+        guard sqlite3_step(st) == SQLITE_ROW else { return nil }
+        return (sqlite3_column_int64(st, 0), str(st, 1), sqlite3_column_int64(st, 2), sqlite3_column_double(st, 3))
+    }
+
+    /// Libraries made before file dates were kept: note them, without reading everything again.
+    func noteDates(_ dates: [(id: Int64, modified: Double)]) {
+        guard !dates.isEmpty else { return }
+        _ = transaction { dates.allSatisfy { run("UPDATE captures SET modified=? WHERE id=?", [$0.modified, $0.id]) } }
     }
 
     /// The file at this path was changed outside Shotski: forget its old text and read it again.
     @discardableResult
-    func fileChanged(_ id: Int64, width: Int, height: Int, bytes: Int64) -> Bool {
+    func fileChanged(_ id: Int64, width: Int, height: Int, bytes: Int64, modified: Double) -> Bool {
         transaction {
-            run("UPDATE captures SET width=?, height=?, bytes=?, ocr_text='', ocr_done=0 WHERE id=? AND deleted=0", [width, height, bytes, id])
+            run("UPDATE captures SET width=?, height=?, bytes=?, modified=?, ocr_text='', ocr_done=0 WHERE id=? AND deleted=0",
+                [width, height, bytes, modified, id])
                 && reindex(id)
         }
     }
@@ -208,16 +227,17 @@ final class DB {
     /// Insert a capture (or return the existing id for that path). Returns 0 if it couldn't be stored.
     @discardableResult
     func insert(path: String, kind: String, createdAt: Date, width: Int, height: Int, bytes: Int64,
-                sourceApp: String = "", windowTitle: String = "") -> Int64 {
+                sourceApp: String = "", windowTitle: String = "", modified: Double = 0) -> Int64 {
         lock.lock(); defer { lock.unlock() }
+        let windowTitle = Settings.storeWindowTitles ? windowTitle : ""     // you may have turned it off since the capture
         let existing = scalar("SELECT id FROM captures WHERE path=?", [path])
         if existing > 0 { return existing }
         var id: Int64 = 0
         let ok = transaction {
             guard run("""
-                INSERT INTO captures(path,kind,created_at,width,height,bytes,source_app,window_title)
-                VALUES(?,?,?,?,?,?,?,?)
-                """, [path, kind, createdAt.timeIntervalSince1970, width, height, bytes, sourceApp, windowTitle]) else { return false }
+                INSERT INTO captures(path,kind,created_at,width,height,bytes,source_app,window_title,modified)
+                VALUES(?,?,?,?,?,?,?,?,?)
+                """, [path, kind, createdAt.timeIntervalSince1970, width, height, bytes, sourceApp, windowTitle, modified]) else { return false }
             id = sqlite3_last_insert_rowid(db)
             return reindex(id)
         }
@@ -242,16 +262,17 @@ final class DB {
     }
 
     /// Changes the fields you pass. The row and its search entry change together or not at all.
+    /// With `ifModified`, only if the file is still the version with that date.
     @discardableResult
     func update(_ id: Int64, title: String? = nil, note: String? = nil, tags: String? = nil,
-                ocrText: String? = nil, favorite: Bool? = nil) -> Bool {
+                ocrText: String? = nil, favorite: Bool? = nil, ifModified: Double? = nil) -> Bool {
         transaction {
             run("""
                 UPDATE captures SET title=coalesce(?,title), note=coalesce(?,note), tags=coalesce(?,tags),
                   ocr_text=coalesce(?,ocr_text), ocr_done=CASE WHEN ? THEN 1 ELSE ocr_done END,
                   favorite=coalesce(?,favorite)
-                WHERE id=? AND deleted=0
-                """, [title, note, tags, ocrText, ocrText != nil, favorite, id])
+                WHERE id=? AND deleted=0 AND modified=coalesce(?,modified)
+                """, [title, note, tags, ocrText, ocrText != nil, favorite, id, ifModified])
                 && sqlite3_changes(db) == 1 && reindex(id)
         }
     }
@@ -267,7 +288,7 @@ final class DB {
     func markDeleted(_ id: Int64) -> Bool {
         let ok = transaction {
             run("""
-                UPDATE captures SET deleted=1, path=?, kind='', created_at=0, width=0, height=0, bytes=0, source_app='',
+                UPDATE captures SET deleted=1, path=?, kind='', created_at=0, width=0, height=0, bytes=0, modified=0, source_app='',
                   window_title='', title='', note='', tags='', ocr_text='', ocr_done=1, favorite=0, ai_summary='', embedding=NULL
                 WHERE id=?
                 """, ["deleted:" + UUID().uuidString, id])

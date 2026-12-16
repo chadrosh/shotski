@@ -18,8 +18,10 @@ cd "$(dirname "$0")/.."
 NOTARY_PROFILE=${NOTARY_PROFILE:-shotski-notary}
 VERSION=$(cat VERSION)
 APP=build/Shotski.app
-DMG=dist/Shotski-$VERSION.dmg
-STAGE=$(mktemp -d); trap 'rm -rf "$STAGE" dist/Shotski-notarize.zip' EXIT
+OUT=dist/Shotski-$VERSION.dmg
+WORK=$(mktemp -d); trap 'rm -rf "$WORK" dist/Shotski-notarize.zip' EXIT
+STAGE=$WORK/dmg; mkdir "$STAGE"
+DMG=$WORK/Shotski-$VERSION.dmg        # moved to dist/ only once it has passed every check
 
 fail() { echo "✗ $1"; exit 1; }
 # is "what" "expected" "actual"
@@ -28,7 +30,12 @@ signer() { codesign -dvv "$1" 2>&1 | sed -n 's/^Authority=//p' | head -1; }
 
 [[ "$DEVELOPER_ID" == "Developer ID Application: "* ]] || fail "DEVELOPER_ID must start with \"Developer ID Application: \""
 security find-identity -v -p codesigning | grep -qF "\"$DEVELOPER_ID\"" || fail "Can't find \"$DEVELOPER_ID\" in your keychain."
-[[ -z "$(git status --porcelain)" ]] || fail "There are uncommitted changes. Commit them first, so the release matches the source."
+# The commit being released, as long as the files here match it exactly.
+commit() {
+  local changes; changes=$(git status --porcelain --untracked-files=all) || return 1
+  [[ -z "$changes" ]] && git rev-parse --verify HEAD
+}
+COMMIT=$(commit) || fail "There are uncommitted changes (or git can't tell). Commit them first, so the release matches the source."
 
 echo "== Test"
 scripts/check.sh
@@ -52,7 +59,6 @@ rm dist/Shotski-notarize.zip
 echo "== Make the DMG"
 cp -R "$APP" "$STAGE/"
 ln -s /Applications "$STAGE/Applications"
-rm -f "$DMG"
 hdiutil create -volname "Shotski $VERSION" -srcfolder "$STAGE" -ov -format UDZO "$DMG"
 codesign --timestamp -s "$DEVELOPER_ID" "$DMG"
 
@@ -67,6 +73,11 @@ xcrun stapler validate "$DMG"
 spctl -a -t open --context context:primary-signature -v "$DMG"
 spctl -a -t exec -v "$APP"
 
+[[ "$(commit)" == "$COMMIT" ]] || fail "The source changed while this was building. Run it again."
+rm -f "$OUT" "$OUT.commit"
+mv "$DMG" "$OUT"
+echo "$COMMIT" > "$OUT.commit"       # RELEASING.md tags this one
+
 echo
-echo "Done: $DMG"
-shasum -a 256 "$DMG"
+echo "Done: $OUT, from commit $COMMIT"
+shasum -a 256 "$OUT"

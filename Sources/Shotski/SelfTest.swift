@@ -10,7 +10,7 @@ import ImageIO
 ///     --text-styles in.png out.png         every text effect
 ///     --stitch tall.png out.png            a simulated scrolling capture
 ///     --gif in.mp4 out.gif                 video to GIF
-///     --demo out.gif                       the README demo
+///     --demo out.gif                       the editor marking up a made-up screenshot
 ///     --editor-shot in.png out.png [text]  the editor window, drawn offscreen
 ///     --library-shot out.png               the library window, with made-up captures
 ///     --screens                            the displays macOS reports

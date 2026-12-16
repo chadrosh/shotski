@@ -165,6 +165,7 @@ final class Recorder: NSObject, SCStreamDelegate, SCStreamOutput, @unchecked Sen
         guard phase == .recording, let s = session else { return }
         let end = CMClockGetTime(CMClockGetHostTimeClock())     // the clock ScreenCaptureKit stamps frames with
         let longest = elapsed + 5       // starting the stream takes a moment before `startedAt`
+        let clipboard = Library.pasteboard.changeCount
         phase = .saving
         border?.orderOut(nil); border = nil
         Toast.show(reason ?? (s.gif ? "Making GIF…" : "Saving video…"), seconds: reason == nil ? 1.6 : 4)
@@ -173,7 +174,7 @@ final class Recorder: NSObject, SCStreamDelegate, SCStreamOutput, @unchecked Sen
             let ok = await withCheckedContinuation { (c: CheckedContinuation<Bool, Never>) in
                 queue.async { self.live = nil; s.movie.finish(at: end, atMost: longest) { c.resume(returning: $0) } }
             }
-            await save(s, finished: ok)
+            await save(s, finished: ok, clipboard: clipboard)
             session = nil
             phase = .idle
         }
@@ -191,7 +192,7 @@ final class Recorder: NSObject, SCStreamDelegate, SCStreamOutput, @unchecked Sen
     }
 
     @MainActor
-    private func save(_ s: Session, finished: Bool) async {
+    private func save(_ s: Session, finished: Bool, clipboard: Int) async {
         if !finished, await MovieExport.seconds(s.movie.url) <= 0 {
             if s.movie.hasFrames {      // something was recorded, so leave the file for recoverLeftovers()
                 Toast.show("This recording can't be read right now. It's been kept, and Shotski will try again the next time it opens.", seconds: 8)
@@ -206,7 +207,8 @@ final class Recorder: NSObject, SCStreamDelegate, SCStreamOutput, @unchecked Sen
             let gifSize = r.kind == "gif" ? Library.pixelSize(r.url) : nil
             Library.shared.addRecording(r.url, kind: r.kind, width: gifSize?.0 ?? s.width, height: gifSize?.1 ?? s.height,
                                         sourceApp: s.sourceApp, windowTitle: s.windowTitle)
-            let copied = Settings.copyAfterSave && Library.copyFile(r.url)
+            // Saving can take a while. If you've copied something else since pressing Stop, keep that.
+            let copied = Settings.copyAfterSave && Library.pasteboard.changeCount == clipboard && Library.copyFile(r.url)
             let cutShort = finished ? nil : "Saved what was recorded before it stopped"
             let note = r.note ?? cutShort
             Toast.show(note ?? (copied ? "Saved and copied" : "Saved"), detail: r.url.lastPathComponent, seconds: note == nil ? 1.6 : 5)

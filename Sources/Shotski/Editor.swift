@@ -529,8 +529,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         Renderer.draw(image: image, annotations: all.filter { $0 !== editingAnnotation }, in: ctx, pxScale: pxScale)
 
         // Crop preview: dim what will be cut away.
-        let liveCrop = current?.tool == .crop ? current!.rect : crop
-        if let c = liveCrop, c.width > 1, c.height > 1 {
+        if let c = current.flatMap(cropRect) ?? crop {
             let p = CGMutablePath()
             p.addRect(CGRect(x: 0, y: 0, width: image.width, height: image.height)); p.addRect(c)
             ctx.addPath(p); ctx.setFillColor(NSColor.black.withAlphaComponent(0.6).cgColor); ctx.fillPath(using: .evenOdd)
@@ -599,13 +598,20 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         finishDrag()
     }
 
+    /// What a crop drag would keep, or nil if it's too small to be meant. The preview and the result both come from here,
+    /// so you never see a crop and then save the whole picture.
+    private func cropRect(_ a: Annotation) -> CGRect? {
+        guard a.tool == .crop else { return nil }
+        let r = a.rect.intersection(CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        return min(r.width, r.height) >= 2 && max(r.width, r.height) > 8 ? r : nil
+    }
+
     /// Adds the mark being dragged out right now, if there is one.
     private func finishDrag() {
         guard let a = current else { return }
         current = nil
         if a.tool == .crop {
-            let r = a.rect.intersection(CGRect(x: 0, y: 0, width: image.width, height: image.height))
-            if r.width > 8, r.height > 8 { checkpoint(); crop = r; onChange?() }
+            if let r = cropRect(a) { checkpoint(); crop = r; onChange?() }
         } else if !a.isEmpty {
             add(a)
         }
@@ -696,6 +702,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
 
 final class EditorWindowController: NSWindowController, NSWindowDelegate {
     static var open: [EditorWindowController] = []
+    private static var textRequest = 0
 
     let canvas: CanvasView
     let sourceApp: String
@@ -1007,9 +1014,13 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     @objc func copyText(_ s: Any?) {
         guard let img = renderOrWarn() else { return }
         let clipboard = Library.pasteboard.changeCount
+        EditorWindowController.textRequest += 1
+        let mine = EditorWindowController.textRequest
         DispatchQueue.global(qos: .userInitiated).async {
             let text = Library.recognizeText(img) ?? ""
             DispatchQueue.main.async {
+                // Copy Text was pressed again, maybe after blacking something out. Only the newest one counts.
+                guard mine == EditorWindowController.textRequest else { return }
                 guard !text.isEmpty else { Toast.show("No text found"); return }
                 // You copied something else while this was reading. Keep that.
                 guard Library.pasteboard.changeCount == clipboard else { Toast.show("Text not copied: the clipboard changed"); return }
