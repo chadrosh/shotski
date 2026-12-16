@@ -1,7 +1,7 @@
 <!doctype html>
 <!-- data-release="soon" shows the words for before the first release. Change it to "live" once the repository is public and
      v1.0.0 is on its releases page: that swaps in the download button and every GitHub link. Nothing else has to change. -->
-<html lang="en" data-release="soon">
+<html lang="en" data-release="live">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -22,7 +22,6 @@
 <link rel="preload" as="image" type="image/webp" href="/img/hero.webp" media="(min-width: 721px)" fetchpriority="high">
 <link rel="preload" as="image" type="image/webp" href="/img/hero-narrow.webp" media="(max-width: 720px)" fetchpriority="high">
 <link rel="stylesheet" href="/site.css">
-<noscript><style>.queries { display: none; }</style></noscript>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -43,7 +42,7 @@
 <section class="wrap hero">
   <h1><span>Take the shot.</span> <span>Keep your $$.</span></h1>
   <figure class="clip">
-    <video id="shot" muted loop playsinline preload="none" poster="/img/hero.webp" data-name="hero" width="1680" height="1106"
+    <video id="shot" muted loop playsinline preload="none" data-name="hero" width="1680" height="1106"
       aria-label="Shotski in use. An area of the screen is selected: a card statement listing nine subscriptions. In the editor, the name and card number are blacked out, a $12.99 screenshot app is highlighted, and a note asks “$156 a year for screenshots?” Then it’s saved and copied.">
       <source src="/img/hero-narrow.mp4" type="video/mp4" media="(max-width: 720px)">
       <source src="/img/hero.mp4" type="video/mp4">
@@ -70,11 +69,11 @@
     </div>
     <fieldset>
       <legend>Try it. Turn a mark on or off.</legend>
-      <label><input type="checkbox" id="m-highlight" checked><kbd aria-hidden="true">H</kbd>Highlight it</label>
-      <label><input type="checkbox" id="m-circle" checked><kbd aria-hidden="true">O</kbd>Circle it</label>
-      <label><input type="checkbox" id="m-note" checked><kbd aria-hidden="true">T</kbd>Say it</label>
-      <label><input type="checkbox" id="m-hide" checked><kbd aria-hidden="true">X</kbd>Black it out</label>
-      <p class="fine">Those are the real keys.</p>
+      <label><input type="checkbox" id="m-highlight" checked><kbd>H</kbd> Highlight it</label>
+      <label><input type="checkbox" id="m-circle" checked><kbd>O</kbd> Circle it</label>
+      <label><input type="checkbox" id="m-note" checked><kbd>T</kbd> Say it</label>
+      <label><input type="checkbox" id="m-hide" checked><kbd>X</kbd> Black it out</label>
+      <p class="fine">Those are the real keys in Shotski’s editor.</p>
     </fieldset>
     <figure class="marks">
       <div>
@@ -101,21 +100,21 @@
     <p>Capture it, draw an arrow, black out anything private and paste it into your chat.</p>
   </div>
   <figure class="exchange">
-    <img class="sent" src="/img/bug.webp" width="1660" height="880" loading="lazy" decoding="async" alt="A billing page where an offer to pay yearly covers most of the “Cancel my plan” button. A red arrow points at it, with the note “There’s a button under here”.">
+    <img class="sent" src="/img/bug.webp" width="1660" height="880" loading="lazy" decoding="async" alt="A billing page where an offer to pay yearly covers half of the “Cancel my plan” button. A red arrow points at it, with the note “There’s a button under here”.">
     <blockquote class="typed"><p>Can you fix this? It’s plan.html.</p></blockquote>
     <blockquote class="answer"><p>I fixed it. The yearly-offer banner had absolute positioning (<code>top: 268px; left: 170px</code>), which put it right on top of the “Cancel my plan” button.</p></blockquote>
     <img class="back" src="/img/fixed.webp" width="1660" height="1000" loading="lazy" decoding="async" alt="The same billing page. The offer now sits below the plan, and the “Cancel my plan” button is in plain sight.">
     <figcaption>The whole message that went with the picture, how Claude’s answer started, and the page afterwards.</figcaption>
   </figure>
   <div class="small">
-    <p>Shotski doesn’t need AI built into it to be useful with AI. There’s none in it, and it isn’t connected to any.</p>
+    <p>Shotski doesn’t need AI built into it to be useful with AI. There’s no chatbot in it, and it isn’t connected to one. Your Mac’s own text recognition reads the words in your screenshots, and that happens on your computer.</p>
     <p>It was a real exchange, with Claude Code, about a made-up page. Any chat that takes pictures will do. Once you paste a picture into one, that company’s privacy rules apply.</p>
   </div>
 </section>
 
 <section class="moving" id="video">
   <figure class="clip">
-    <video id="rec" muted loop playsinline preload="none" poster="/img/rec.webp" data-name="rec" width="1680" height="1184"
+    <video id="rec" muted loop playsinline preload="none" data-name="rec" width="1680" height="1184"
       aria-label="A recording is set up with a microphone and computer sound, then started. Each time the pointer gets close to the “Cancel my plan” button, the button jumps to another part of the page.">
       <source src="/img/rec-narrow.mp4" type="video/mp4" media="(max-width: 720px)">
       <source src="/img/rec.mp4" type="video/mp4">
@@ -126,8 +125,8 @@
     <h2>Sometimes a screenshot isn’t enough.</h2>
     <p>Good news, the button’s back. Bad news, watch what it does when you go near it.</p>
     <p>Record what you’re doing. Include your microphone, your Mac’s sound or both. Make a silent GIF when that’s enough.</p>
-    <p class="keys"><kbd>V</kbd> Video <kbd>G</kbd> GIF</p>
-    <p class="fine">Videos run at 30 or 60 frames a second, your choice, and are normally saved as MP4. If a video or GIF can’t be converted, Shotski keeps the original recording. If your Mac dies halfway through, it saves what it can the next time you open it.</p>
+    <p class="keys">Press <kbd>⌥⌘Z</kbd>, then <kbd>V</kbd> for a video or <kbd>G</kbd> for a GIF.</p>
+    <p class="fine">Videos record at up to 30 or 60 frames a second, your choice, and are normally saved as MP4. If a GIF can’t be made, you get a video instead. If a video can’t be converted, Shotski keeps the original recording. If your Mac dies halfway through, it saves what it can the next time you open it.</p>
   </div>
 </section>
 
@@ -135,8 +134,8 @@
   <div class="wrap">
     <div class="say">
       <h2>The whole damn page.</h2>
-      <p>Some things don’t fit on one screen. Press <kbd>L</kbd> and capture a long page or document without stitching a dozen screenshots together yourself.</p>
-      <p class="fine">Shotski can scroll for you if you give it the Accessibility permission. Otherwise you scroll and it does the joining. Pages that move or load as you go can trip it up, and it tells you when it loses its place. It stops at 25,000 pixels, which is a lot of page.</p>
+      <p>Some things don’t fit on one screen. Press <kbd>⌥⌘Z</kbd>, then <kbd>L</kbd>, and capture a long page or document without stitching a dozen screenshots together yourself.</p>
+      <p class="fine">Shotski can scroll for you if you give it the Accessibility permission. Otherwise you scroll and it does the joining. Pages that move or load as you go can trip it up, and it tells you when it loses its place. It stops at about 25,000 pixels, or sooner if the area is very wide, which is still a lot of page.</p>
       <p><a class="whole" href="/img/long-page.webp">Open the finished picture</a></p>
     </div>
     <figure class="demo">
@@ -157,7 +156,7 @@
     <p>You remember taking a screenshot of something and have absolutely no idea where it went.</p>
     <p>Search for a word that was in the picture. Shotski looks through the words inside your screenshots, along with file names, titles, tags and notes. <kbd>⌥⇧⌘L</kbd> opens the library from anywhere, and your latest captures sit in the menu bar, ready to drag into whatever you’re working on.</p>
   </div>
-  <div class="queries" role="group" aria-label="Search the sample library for">
+  <div class="queries" role="group" hidden aria-label="Search the sample library for">
     <button type="button" data-q="wifi" aria-pressed="true">wifi</button>
     <button type="button" data-q="cancel" aria-pressed="false">cancel</button>
     <button type="button" data-q="refund" aria-pressed="false">refund</button>
@@ -234,7 +233,7 @@
     <p class="fine live">macOS 15 or later. Open the download and drag Shotski into Applications. It lives in your menu bar, and the first time you press <kbd>⌥⌘Z</kbd> your Mac asks you to allow Screen Recording.</p>
     <p class="fine soon">Almost. The first release isn’t out yet, and this is where it’ll be.</p>
   </div>
-  <svg class="stripes" viewBox="0 0 396 600" preserveAspectRatio="xMaxYMid slice" aria-hidden="true"><path fill="#D4FF00" d="M138.500 0H288.500L150 600H0Z"/><path fill="#FF4F00" d="M312.500 0H360.500L222 600H174Z"/><path fill="#FF4088" d="M384.500 0H408.500L270 600H246Z"/></svg>
+  <svg class="stripes" viewBox="0 0 396 600" preserveAspectRatio="none" aria-hidden="true"><path fill="#D4FF00" d="M138.500 0H288.500L150 600H0Z"/><path fill="#FF4F00" d="M312.500 0H360.500L222 600H174Z"/><path fill="#FF4088" d="M384.500 0H408.500L270 600H246Z"/></svg>
 </section>
 
 </main>

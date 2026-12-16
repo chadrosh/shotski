@@ -49,7 +49,9 @@ code { font: .9em var(--sk-mono); }
 .go:active { background: var(--sk-lime-active); }
 .act { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; }
 .clip { position: relative; }
-.clip video { width: 100%; background: #3b4643; }
+.clip video { width: 100%; background: #3b4643 center/cover; }
+#shot { background-image: url(/img/hero.webp); }      /* what you see until a clip is ready, in the shape it'll have */
+#rec { background-image: url(/img/rec.webp); }
 .clip button { position: absolute; right: 0; bottom: 0; min-width: 76px; min-height: 44px; background: var(--sk-black); color: var(--sk-ivory); font-size: .9375rem; }
 .clip button:hover { text-decoration: underline; text-underline-offset: .25em; }
 .clip button:focus-visible { outline-offset: -5px; }
@@ -119,8 +121,6 @@ h1 span + span { grid-row: 3; justify-self: end; color: var(--sk-lime); }
 .moving .clip video { height: 100%; object-fit: cover; }
 .moving h2 { font-size: clamp(2rem, 3.7vw, 3.25rem); margin-bottom: .6em; }
 .moving .say { padding-block: 56px; }
-.keys kbd:not(:first-child) { margin-left: 16px; }
-.keys kbd { margin-right: 4px; }
 
 /* The whole damn page */
 .scrolling { padding-block: var(--sk-section); }
@@ -188,13 +188,13 @@ h1 span + span { grid-row: 3; justify-self: end; color: var(--sk-lime); }
 .open li a { display: flex; align-items: center; min-height: 48px; border-top: 1px solid var(--sk-line); text-decoration: none; }
 .open li a:hover { text-decoration: underline; }
 
-.last { position: relative; overflow: hidden; padding-block: clamp(96px, 13vw, 190px); }
-.last .wrap { position: relative; z-index: 1; }
+.last { --stripes: 33vw; position: relative; overflow: hidden; padding-block: clamp(96px, 13vw, 190px); }
+.last .wrap { position: relative; z-index: 1; padding-right: calc(var(--stripes) - var(--edge) + 12px); }      /* the words stay clear of the stripes */
 .last h2 { font-size: clamp(2.25rem, 8vw, 7rem); }
 .last .lead { margin: 1.1em 0; }
 .last .fine { max-width: 34em; }
 .last .act + .fine { margin-top: 18px; }
-.stripes { position: absolute; right: 0; top: 0; height: 100%; width: auto; max-width: none; }
+.stripes { position: absolute; right: 0; top: 0; height: 100%; width: auto; max-width: var(--stripes); }
 
 footer { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 32px; padding-block: 24px; font-size: .875rem; color: var(--sk-muted); }
 
@@ -223,7 +223,7 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; align-i
 @media (max-width: 720px) {
   .hero { display: flex; flex-direction: column; --line: min(12.1vw, 5.5rem); }
   h1 span { order: 0; }
-  .hero .clip { order: 1; margin-top: 6px; }
+  .hero .clip { order: 1; align-self: stretch; margin-top: 6px; }
   h1 span + span { order: 2; align-self: start; }
   .pitch { order: 3; align-self: stretch; margin-top: 10px; }
   .point fieldset, .marks, .point .small { grid-column: 1 / -1; }
@@ -247,7 +247,8 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; align-i
   .zero h2 { row-gap: 10px; }
   .zero .say p, .zero .say p:first-child { grid-column: 1 / -1; grid-row: auto; padding: 0; }
   .yours dl div { grid-template-columns: minmax(0, 1fr); gap: 4px; }
-  .stripes { transform: translateX(58%); }
-  .last .wrap > * { max-width: calc(100% - 16vw); }
+  #shot { background-image: url(/img/hero-narrow.webp); aspect-ratio: 1000 / 1178; }
+  #rec { background-image: url(/img/rec-narrow.webp); aspect-ratio: 1; }
+  .last { --stripes: 20vw; }
 }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .go:hover { transition: none; } }

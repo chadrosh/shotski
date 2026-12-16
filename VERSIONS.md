@@ -12,7 +12,7 @@ First public version.
 
 **Editor**
 - Arrows, lines, boxes, circles, highlighter, pen, text, numbered steps, blur, solid redaction, spotlight, crop
-- Text styles: any font and size, bold and italic, Plain / Outline / Shadow / Box
+- Text styles: any installed font from 6 to 400 pt, bold and italic, Plain / Outline / Shadow / Box
 - Copy the text in an image, pin an image on screen
 
 **Library**

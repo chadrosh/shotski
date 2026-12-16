@@ -18,7 +18,9 @@ I've spent most of my adult life in SaaS and somehow ended up with a subscriptio
 
 ## How it works
 
-Press **⌥⌘Z**, pick what to capture, and everything you make lands in one folder that Shotski reads and indexes on your Mac.
+Press **⌥⌘Z** and pick what to capture. Everything you save lands in one folder that Shotski reads and indexes on your Mac.
+
+A screenshot opens in the editor first. **⌘S** saves it, **⌘C** copies it and **⌘P** pins it on top of your other windows. Copying or pinning doesn't save a file, so press **⌘S** if you'll want it later. Videos, GIFs and scrolling captures save when you finish.
 
 ```
                  ┌──────────────────────────────────────┐
@@ -26,12 +28,12 @@ Press **⌥⌘Z**, pick what to capture, and everything you make lands in one fo
                  │  area · window · full screen         │
                  └──────────────────┬───────────────────┘
                                     │
-       ┌──────────────┬─────────────┼──────────────┬──────────────┐
-       ▼              ▼             ▼              ▼              ▼
- ┌───────────┐  ┌───────────┐ ┌───────────┐ ┌────────────┐ ┌────────────┐
- │Screenshot │  │  Video    │ │   GIF     │ │ Scrolling  │ │  Pin on    │
- │    S      │  │    V      │ │    G      │ │  page  L   │ │  screen    │
- └─────┬─────┘  └─────┬─────┘ └─────┬─────┘ └─────┬──────┘ └────────────┘
+       ┌──────────────┬─────────────┼──────────────┐
+       ▼              ▼             ▼              ▼
+ ┌───────────┐  ┌───────────┐ ┌───────────┐ ┌────────────┐
+ │Screenshot │  │  Video    │ │   GIF     │ │ Scrolling  │
+ │    S      │  │    V      │ │    G      │ │  page  L   │
+ └─────┬─────┘  └─────┬─────┘ └─────┬─────┘ └─────┬──────┘
        ▼              │             │             │
  ┌───────────┐        │             │             │
  │  Editor   │        │             │             │
@@ -49,7 +51,7 @@ Press **⌥⌘Z**, pick what to capture, and everything you make lands in one fo
 
 ## Using it with AI chats
 
-Shotski has no AI in it and isn't connected to any. It's handy there anyway: capture the thing, draw an arrow, black out anything private, press **⌘C** and paste the picture into any chat that takes images. Once it's pasted, that company's privacy rules apply.
+Shotski has no chatbot in it and isn't connected to one. (Your Mac's own text recognition reads the words in your pictures, and that happens on your Mac.) It's handy there anyway: capture the thing, draw an arrow, black out anything private, press **⌘C** and paste the picture into any chat that takes images. Once it's pasted, that company's privacy rules apply.
 
 ## What it does
 
@@ -57,11 +59,11 @@ Shotski has no AI in it and isn't connected to any. It's handy there anyway: cap
 |---|---|
 | Capture (**⌥⌘Z**) | Drag an area, click a window, or press ↩ for the full screen. **S** screenshot, **V** video, **G** GIF, **L** scrolling capture. Esc cancels. |
 | Editor | Arrows, lines, boxes, circles, highlighter, pen, text, numbered steps, blur, solid redaction, spotlight and crop. One-key tools, undo, copy the text in an image, pin it on screen. |
-| Text | Any installed font and size, bold and italic, and Plain / Outline / Shadow / Box styles. |
-| Video and GIF | Pick a microphone and/or computer sound for a video, then press Start. Videos keep full Retina resolution at 30 or 60 fps and are normally saved as MP4. GIFs have no sound and play at 15 fps. If a video or GIF can't be converted, the original recording is kept. |
-| Scrolling capture | Shotski scrolls the page and stitches one tall image. Sticky headers and fixed side columns appear once. Move the pointer off to pause, Done or Esc to finish, Cancel to throw it away. It stops at 25,000 pixels, and tells you if it loses its place on a page that moves. |
-| Menu-bar dropdown | Your latest captures. Click to edit, hover to copy, pin or show in Finder, or drag into any app. |
-| Library (**⌥⇧⌘L**) | Search screenshots by the words in them, and everything by file name, title, tags, notes and the app it came from. |
+| Text | Any installed font from 6 to 400 pt, bold and italic, and Plain / Outline / Shadow / Box styles. |
+| Video and GIF | Pick a microphone and/or computer sound for a video, then press Start. Videos keep full Retina resolution, record at up to 30 or 60 fps and are normally saved as MP4. GIFs have no sound and play at up to 15 fps. If a GIF can't be made you get a video instead, and if a video can't be converted the original recording is kept. |
+| Scrolling capture | Shotski scrolls the page, or you do, and it stitches one tall image. It keeps sticky headers and fixed side columns to one copy where it can. While it's scrolling for you, move the pointer off to pause. Done or Esc finishes, Cancel throws it away. It stops at about 25,000 pixels, or sooner if the area is more than 3,000 pixels wide. Pages that move can trip it up, so check the bottom of the picture. |
+| Menu-bar dropdown | Your latest captures. Click a picture to edit it, or a video or GIF to open it. Hover to copy, show in Finder or pin a picture, or drag one into another app. |
+| Library (**⌥⇧⌘L**) | Search screenshots by the words in them, and everything by file name, title, tags, notes and the app it came from, if Shotski captured it. |
 
 ## Download
 
@@ -80,14 +82,16 @@ Optional permissions, asked only when you use the feature:
 ## Where your captures go
 
 Captures are saved to `~/Pictures/Shotski`, and you can pick any folder in Settings (right-click the menu-bar icon).
-If you pick a folder that already has pictures or videos in it, Shotski asks before adding them. Files are indexed where they
-sit; nothing is moved or renamed.
+If you pick a folder that already has pictures or videos in it, Shotski asks before adding them. After that, it adds new ones it
+finds there each time it opens, unless you chose **Only New Captures**. It looks at PNG, JPEG, GIF, MP4 and MOV files, not
+subfolders. Files are indexed where they sit; nothing is moved or renamed.
 
 The library is a file on your Mac. For each capture it keeps the file's path, date and size, the app it came from, any title,
 tags or notes you add, and, for pictures, the words in them. It isn't encrypted beyond what macOS does for your disk. Window
-titles are only kept if you turn that on in Settings. Moving a capture to the Trash from the library erases its entry.
+titles are only kept if you turn that on in Settings, and turning it off again doesn't remove the ones already kept. Moving a capture to the Trash from the library erases its entry.
 
-**Hiding something private?** Use the solid black box. Blur is for looks: short text can sometimes be worked out from a blurred picture.
+**Hiding something private?** Use the solid black box. Blur is for looks: short text can sometimes be worked out from a blurred picture. Marking up a picture you saved earlier makes a new file, and the old one
+stays as it was, secrets and all.
 
 ## Build from source
 

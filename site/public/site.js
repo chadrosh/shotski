@@ -41,16 +41,27 @@ const found = {
   refund: "A ski rental receipt, an email from the box office, and section 15 of the terms, which says no.",
   all: "Everything, newest first: screenshots, a video, a GIF and that whole damn page.",
 };
-const queries = document.querySelector(".queries"), picture = document.querySelector(".find picture");
+const queries = document.querySelector(".queries"), picture = document.querySelector(".find picture"), caption = document.getElementById("found");
+const press = b => { for (const x of queries.querySelectorAll("button")) x.setAttribute("aria-pressed", x === b); };
+let shown = queries.querySelector('[aria-pressed="true"]');
 queries.addEventListener("click", e => {
   const b = e.target.closest("button");
   if (!b) return;
-  for (const x of queries.querySelectorAll("button")) x.setAttribute("aria-pressed", x === b);
-  document.getElementById("found").textContent = found[b.dataset.q];
-  // Swap the picture once the new one is ready, so it never blinks.
+  press(b);
+  // Swap the picture and its caption together once the new one is ready. If it doesn't load, keep the last one.
   const wide = `/img/library-${b.dataset.q}.webp`, small = `/img/library-${b.dataset.q}-narrow.webp`, next = new Image();
   picture.dataset.want = wide;
   next.src = narrow.matches ? small : wide;
-  const show = () => { if (picture.dataset.want === wide) { picture.querySelector("source").srcset = small; picture.querySelector("img").src = wide; } };
-  next.decode().then(show, show);
+  next.decode().then(() => {
+    if (picture.dataset.want !== wide) return;
+    picture.querySelector("source").srcset = small;
+    picture.querySelector("img").src = wide;
+    caption.textContent = found[b.dataset.q];
+    shown = b;
+  }, () => {
+    if (picture.dataset.want !== wide) return;
+    press(shown);
+    caption.textContent = `That one didn’t load, so this is still “${shown.textContent}”. Try it again.`;
+  });
 });
+queries.hidden = false;
