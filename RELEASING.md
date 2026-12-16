@@ -44,7 +44,6 @@ People download it, drag it to Applications, and it opens with no warnings.
 - Search GitHub and the App Store for "Shotski" to avoid a name clash.
 - After it's public: turn on private vulnerability reporting (SECURITY.md points people to it):
   `gh api -X PUT repos/chadrosh/shotski/private-vulnerability-reporting`
-- Once the first release is up, remove the "first signed release is on its way" note from the README's Download section.
 
 ## Optional: `brew install --cask shotski`
 

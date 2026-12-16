@@ -65,8 +65,6 @@ Shotski has no AI in it and isn't connected to any. It's handy there anyway: cap
 
 ## Download
 
-> The first signed release is on its way. Until it's up, [build from source](#build-from-source): it takes about two minutes.
-
 1. Get **Shotski-x.y.z.dmg** from the [latest release](../../releases/latest).
 2. Open it and drag **Shotski** into **Applications**.
 3. Open Shotski. It lives in the menu bar (no Dock icon). If the menu bar is full, the icon can hide behind the notch; opening Shotski again shows the library.

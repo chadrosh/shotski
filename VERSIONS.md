@@ -1,6 +1,6 @@
 # Versions
 
-## 1.0.0 (not released yet)
+## 1.0.0 (December 16, 2026)
 
 First public version.
 
